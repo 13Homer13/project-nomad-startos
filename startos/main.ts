@@ -2,13 +2,20 @@ import { i18n } from './i18n'
 import { storeJson } from './fileModels/store.json'
 import { sdk } from './sdk'
 import {
+  appUrl,
+  bundledApps,
   commandCenterPort,
-  cyberchefPort,
-  flatnotesPort,
-  kiwixPort,
-  kolibriPort,
+  cyberchef,
+  cyberchefConfig,
+  flatnotes,
+  kiwix,
+  kiwixHostId,
+  kiwixInterfaceId,
+  kolibri,
   kolibriZipPort,
-  paths,
+  proxyConfig,
+  qdrant,
+  uiHostId,
   uiPort,
 } from './utils'
 
@@ -28,7 +35,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   }
 
   const url = await sdk.host
-    .getOwn(effects, 'ui-multi', (host) => {
+    .getOwn(effects, uiHostId, (host) => {
       const iface = host?.bindings[uiPort]?.interfaces['ui']
       if (!iface) return ''
       const { addressInfo } = iface
@@ -36,6 +43,13 @@ export const main = sdk.setupMain(async ({ effects }) => {
         ? addressInfo.nonLocal.hostnames
         : addressInfo.hostnames
       return hostnames[0] ? addressInfo.toUrl(hostnames[0]) : ''
+    })
+    .const()
+
+  const libraryUrls = await sdk.host
+    .getOwn(effects, kiwixHostId, (host) => {
+      const iface = host?.bindings[kiwix.port]?.interfaces[kiwixInterfaceId]
+      return iface?.addressInfo.nonLocal.format() ?? []
     })
     .const()
 
@@ -146,48 +160,26 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const cyberchefSub = sdk.SubContainer.of(
     effects,
     { imageId: 'cyberchef' },
-    sdk.Mounts.of().mountAssets({
-      subpath: 'cyberchef.conf',
-      mountpoint: '/etc/nginx/conf.d/default.conf',
-      type: 'file',
-    }),
+    sdk.Mounts.of(),
     'cyberchef-sub',
   )
-
-  const containerIp = await sdk.getContainerIp(effects).const()
-
   const proxySub = sdk.SubContainer.of(
     effects,
     { imageId: 'cyberchef' },
-    sdk.Mounts.of()
-      .mountAssets({
-        subpath: 'proxy.conf',
-        mountpoint: '/etc/nginx/conf.d/default.conf',
-        type: 'file',
-      })
-      .mountVolume({
-        volumeId: 'startos',
-        subpath: 'nginx',
-        mountpoint: '/etc/nginx/auth',
-        readonly: true,
-      }),
+    sdk.Mounts.of().mountVolume({
+      volumeId: 'startos',
+      subpath: 'nginx',
+      mountpoint: '/etc/nginx/auth',
+      readonly: true,
+    }),
     'proxy-sub',
   )
-  // Kolibri needs the same port for its content origin as the browser sees, so the proxy
-  // takes it on the container IP while Kolibri keeps it on loopback.
+  const containerIp = await sdk.getContainerIp(effects).const()
+  const nginxConfigPath = '/etc/nginx/conf.d/default.conf'
+  await cyberchefSub.writeFile(nginxConfigPath, cyberchefConfig)
   await proxySub.writeFile(
-    '/etc/nginx/conf.d/kolibri-zip.conf',
-    `server {
-    listen ${containerIp}:${kolibriZipPort};
-    server_name _;
-    absolute_redirect off;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-For $http_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
-    location / { proxy_pass http://127.0.0.1:${kolibriZipPort}; }
-}
-`,
+    nginxConfigPath,
+    proxyConfig(containerIp, libraryUrls),
   )
 
   return sdk.Daemons.of(effects)
@@ -287,7 +279,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ready: {
         display: null,
         fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, 'http://127.0.0.1:6333/readyz', {
+          sdk.healthCheck.checkWebUrl(effects, `${appUrl(qdrant)}/readyz`, {
             timeout: 5_000,
             errorMessage: i18n('Qdrant is not ready'),
             successMessage: i18n('Qdrant is ready'),
@@ -326,6 +318,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
           REDIS_HOST: '127.0.0.1',
           REDIS_PORT: '6379',
           NOMAD_STORAGE_PATH: '/app/storage',
+          NOMAD_BUNDLED_APPS: JSON.stringify(bundledApps),
           URL: url || `http://127.0.0.1:${uiPort}`,
           ...(ollamaUrl ? { NOMAD_OLLAMA_URL: `http://${ollamaUrl}` } : {}),
           LOG_LEVEL: 'info',
@@ -365,25 +358,21 @@ export const main = sdk.setupMain(async ({ effects }) => {
           '/data/kiwix-library.xml',
           '--monitorLibrary',
           '--address=127.0.0.1',
-          `--urlRootLocation=${paths.library.slice(0, -1)}`,
+          `--urlRootLocation=${kiwix.path.slice(0, -1)}`,
         ]),
         // The image's start.sh already adds --port=$PORT, so the port comes from PORT below.
         env: {
-          PORT: String(kiwixPort),
+          PORT: String(kiwix.port),
         },
       },
       ready: {
         display: i18n('Information Library'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(
-            effects,
-            `http://127.0.0.1:${kiwixPort}${paths.library}`,
-            {
-              timeout: 10_000,
-              errorMessage: i18n('The information library is not ready'),
-              successMessage: i18n('The information library is ready'),
-            },
-          ),
+          sdk.healthCheck.checkWebUrl(effects, appUrl(kiwix), {
+            timeout: 10_000,
+            errorMessage: i18n('The information library is not ready'),
+            successMessage: i18n('The information library is ready'),
+          }),
       },
       requires: ['kiwix-library'],
     })
@@ -393,23 +382,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
         command: sdk.useEntrypoint(),
         env: {
           KOLIBRI_LISTEN_ADDRESS: '127.0.0.1',
-          KOLIBRI_HTTP_PORT: String(kolibriPort),
-          KOLIBRI_URL_PATH_PREFIX: paths.education,
+          KOLIBRI_HTTP_PORT: String(kolibri.port),
+          KOLIBRI_URL_PATH_PREFIX: kolibri.path,
           KOLIBRI_ZIP_CONTENT_PORT: String(kolibriZipPort),
         },
       },
       ready: {
         display: i18n('Education Platform'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(
-            effects,
-            `http://127.0.0.1:${kolibriPort}${paths.education}`,
-            {
-              timeout: 10_000,
-              errorMessage: i18n('The education platform is not ready'),
-              successMessage: i18n('The education platform is ready'),
-            },
-          ),
+          sdk.healthCheck.checkWebUrl(effects, appUrl(kolibri), {
+            timeout: 10_000,
+            errorMessage: i18n('The education platform is not ready'),
+            successMessage: i18n('The education platform is ready'),
+          }),
       },
       requires: [],
     })
@@ -419,23 +404,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
         command: sdk.useEntrypoint(),
         env: {
           FLATNOTES_HOST: '127.0.0.1',
-          FLATNOTES_PORT: String(flatnotesPort),
-          FLATNOTES_PATH_PREFIX: paths.notes.slice(0, -1),
+          FLATNOTES_PORT: String(flatnotes.port),
+          FLATNOTES_PATH_PREFIX: flatnotes.path.slice(0, -1),
           FLATNOTES_AUTH_TYPE: 'none',
         },
       },
       ready: {
         display: i18n('Notes'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(
-            effects,
-            `http://127.0.0.1:${flatnotesPort}${paths.notes}`,
-            {
-              timeout: 10_000,
-              errorMessage: i18n('Notes is not ready'),
-              successMessage: i18n('Notes is ready'),
-            },
-          ),
+          sdk.healthCheck.checkWebUrl(effects, appUrl(flatnotes), {
+            timeout: 10_000,
+            errorMessage: i18n('Notes is not ready'),
+            successMessage: i18n('Notes is ready'),
+          }),
       },
       requires: [],
     })
@@ -447,15 +428,11 @@ export const main = sdk.setupMain(async ({ effects }) => {
       ready: {
         display: i18n('Data Tools'),
         fn: () =>
-          sdk.healthCheck.checkWebUrl(
-            effects,
-            `http://127.0.0.1:${cyberchefPort}${paths.tools}`,
-            {
-              timeout: 10_000,
-              errorMessage: i18n('Data tools are not ready'),
-              successMessage: i18n('Data tools are ready'),
-            },
-          ),
+          sdk.healthCheck.checkWebUrl(effects, appUrl(cyberchef), {
+            timeout: 10_000,
+            errorMessage: i18n('Data tools are not ready'),
+            successMessage: i18n('Data tools are ready'),
+          }),
       },
       requires: [],
     })

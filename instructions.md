@@ -7,12 +7,12 @@
 
 ## What you get on StartOS
 
-One web address with five apps on it: the **Command Center** (the dashboard that ties everything together), the **Information Library**, the **Education Platform**, **Notes**, and **Data Tools**. Each also appears as its own interface on the service page, at its path on that address. Settings, notes, course progress and the AI knowledge base survive a backup.
+The **Command Center** links to the **Information Library**, **Education Platform**, **Notes**, and **Data Tools**. You can also open each app from the service page. Settings, notes, course progress and the AI knowledge base survive a backup.
 
 ## Getting set up
 
 1. On the service page, run **Set Web UI Password** from the critical task. Pick a place to save it — the username is `nomad` and the password is shown only once.
-2. Open the **Web UI** address and enter those credentials. The browser asks once; every app tile and interface on the same address uses the same login.
+2. Open the **Web UI** and enter those credentials. That login also covers Education Platform, Notes, and Data Tools on the same address. The Information Library opens at a separate address; enter the same password there.
 3. In the Command Center, run **Easy Setup** to pick the first content collections, then let them download.
 4. For the AI assistant, run the **AI Assistant** action and turn on **Use Ollama**. StartOS then lists **Ollama** as a dependency and offers to install it if you don't have it; keep it running for the assistant to work. NOMAD adds an **AI Assistant** tile and lets you pull models from its settings.
 5. Download more library and map content from the Command Center whenever you want it.
@@ -23,7 +23,7 @@ The Command Center dashboard is the hub: each tile opens its app, and the Settin
 
 ### Information Library
 
-Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here.
+Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here. The library runs on a separate address to keep archived pages separate from your notes and dashboard. If the tile can't find the library on your current hostname, open the Information Library interface from StartOS.
 
 ### Education Platform
 

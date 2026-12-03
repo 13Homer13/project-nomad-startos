@@ -1,7 +1,18 @@
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
-import { kolibriZipPort, paths, uiPort, uiUsername } from './utils'
+import {
+  cyberchef as toolsApp,
+  flatnotes as notesApp,
+  kiwix as libraryApp,
+  kiwixHostId,
+  kiwixInterfaceId,
+  kolibri as educationApp,
+  kolibriZipPort,
+  uiHostId,
+  uiPort,
+  uiUsername,
+} from './utils'
 
 export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
   // Always gated: with no password stored the list is empty and admits nobody,
@@ -13,15 +24,15 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     realm: null,
   }
 
-  const uiOrigin = await sdk.MultiHost.of(effects, 'ui-multi').bindPort(
-    uiPort,
-    {
+  const bindGated = (hostId: string, port: number) =>
+    sdk.MultiHost.of(effects, hostId).bindPort(port, {
       protocol: 'http',
-      preferredExternalPort: uiPort,
-      addSsl: { preferredExternalPort: uiPort },
+      preferredExternalPort: port,
+      addSsl: { preferredExternalPort: port },
       proxy: { auth },
-    },
-  )
+    })
+  const uiOrigin = await bindGated(uiHostId, uiPort)
+  const libraryOrigin = await bindGated(kiwixHostId, libraryApp.port)
 
   const ui = sdk.createInterface(effects, {
     name: i18n('Web UI'),
@@ -35,9 +46,9 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     query: {},
   })
 
-  const kiwix = sdk.createInterface(effects, {
+  const library = sdk.createInterface(effects, {
     name: i18n('Information Library'),
-    id: 'kiwix',
+    id: kiwixInterfaceId,
     description: i18n(
       'Offline Wikipedia, medical references, how-to guides and ebooks.',
     ),
@@ -45,7 +56,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     masked: false,
     schemeOverride: null,
     username: null,
-    path: paths.library,
+    path: libraryApp.path,
     query: {},
   })
 
@@ -57,7 +68,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     masked: false,
     schemeOverride: null,
     username: null,
-    path: paths.education,
+    path: educationApp.path,
     query: {},
   })
 
@@ -69,7 +80,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     masked: false,
     schemeOverride: null,
     username: null,
-    path: paths.notes,
+    path: notesApp.path,
     query: {},
   })
 
@@ -81,12 +92,13 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     masked: false,
     schemeOverride: null,
     username: null,
-    path: paths.tools,
+    path: toolsApp.path,
     query: {},
   })
 
   const receipts = [
-    await uiOrigin.export([ui, kiwix, kolibri, notes, cyberchef]),
+    await uiOrigin.export([ui, kolibri, notes, cyberchef]),
+    await libraryOrigin.export([library]),
   ]
 
   // Kolibri derives its content origin from this port, so the external port must match it.

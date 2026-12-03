@@ -8,7 +8,7 @@ bare clone with no workspace, the full guide is at <https://docs.start9.com/pack
 
 ## This repo
 
-- **Change an app's port or path in every place at once** — `startos/utils.ts`, `assets/proxy.conf`, `assets/cyberchef.conf`, `STARTOS_SERVICE_PORTS` in patch 0001, and `STARTOS_UI_LOCATIONS` in patch 0009.
+- **Define bundled app ports and paths in `startos/utils.ts`** — their keys must match upstream's `SERVICE_NAMES`.
 - **Keep the seeder's `container_image` pins equal to the manifest `dockerTag`s** — a mismatch makes the Command Center report the wrong image.
 - **`VERSION` is set twice** — `startos/versions/current.ts` and the `buildArgs` in `startos/manifest/index.ts`; the app reports the build arg.
 - **Never edit `upstream-project/`** — change behavior with a numbered patch in `patches/`, regenerated from a clean copy of the submodule.

@@ -18,8 +18,7 @@ never edited or forked.
 | 0002 | Upstream can skip its boot-time Docker fixers and seed a fixed app list without Docker. |
 | 0003 | Upstream makes the Supply Depot, Dozzle and self-update jobs optional. |
 | 0004 | Upstream can read disk info and run the benchmark without Docker. |
-| 0007 | Upstream accepts an externally supplied Ollama URL that outranks the saved remote URL. |
 | 0008 | Under `NOMAD_RUNTIME=startos`: `version_check_provider` resolves the logger from the container, and `install/entrypoint.sh` tolerates only a late ioredis "Connection is closed" after `db:seed`. |
-| 0009 | Upstream's seeder lets a runtime set each bundled app's `ui_location`. |
+| 0010 | Upstream accepts a runtime app catalog and resolves and probes its managed Ollama endpoint without falling back to a remote server. |
 
-`0005` was removed: it only relaxed a session-cookie flag, and no session middleware is enabled upstream. `0006` was removed: path `ui_location`s (0009) give relative links that open on the admin's own address.
+`0005` was removed: no session middleware is enabled upstream. `0006` was replaced by path links. `0010` supersedes the Ollama URL override and static path table.

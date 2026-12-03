@@ -1,20 +1,114 @@
 export const uiUsername = 'nomad'
-
-// The reverse proxy's gated port; each path is an app on loopback (keep equal to patch 0009).
+export const uiHostId = 'ui-multi'
+export const kiwixHostId = 'kiwix-multi'
+export const kiwixInterfaceId = 'kiwix'
 export const uiPort = 8080
-export const paths = {
-  library: '/library/',
-  education: '/education/',
-  notes: '/notes/',
-  tools: '/tools/',
+export const commandCenterPort = 8081
+export const kolibriZipPort = 8311
+
+export const kiwix = { port: 8090, path: '/library/' } as const
+export const kolibri = { port: 8310, path: '/education/' } as const
+export const flatnotes = { port: 8200, path: '/notes/' } as const
+export const cyberchef = { port: 8100, path: '/tools/' } as const
+export const qdrant = { port: 6333, path: '' } as const
+
+export const bundledApps = {
+  nomad_kiwix_server: kiwix,
+  nomad_kolibri_2: kolibri,
+  nomad_flatnotes: flatnotes,
+  nomad_cyberchef: cyberchef,
+  nomad_qdrant: qdrant,
 } as const
 
-// Loopback ports behind the proxy (keep equal to STARTOS_SERVICE_PORTS in patch 0001).
-export const commandCenterPort = 8081
-export const kiwixPort = 8090
-export const kolibriPort = 8310
-export const flatnotesPort = 8200
-export const cyberchefPort = 8100
+const proxyAuth = `satisfy any;
+    allow 127.0.0.1;
+    deny all;
+    auth_basic "StartOS";
+    auth_basic_user_file /etc/nginx/auth/htpasswd;`
 
-// Kolibri serves its content origin here on loopback; the proxy re-listens on the container IP.
-export const kolibriZipPort = 8311
+export function appUrl({ port, path }: { port: number; path: string }) {
+  return `http://127.0.0.1:${port}${path}`
+}
+
+export function proxyConfig(containerIp: string, libraryUrls: string[]) {
+  const redirects = new Map(
+    libraryUrls.map((href) => {
+      const url = new URL(href)
+      return [`${url.protocol}//${url.hostname}`, url.href] as const
+    }),
+  )
+  const sharedRoutes = [kolibri, flatnotes, cyberchef]
+    .map(
+      ({ port, path }) => `
+    location = ${path.slice(0, -1)} { return 301 ${path}; }
+    location ${path} { proxy_pass http://127.0.0.1:${port}; }`,
+    )
+    .join('\n')
+
+  // Kiwix archive scripts must not share the main apps' browser origin.
+  // Map keys are full scheme://host origins, too long for nginx's default bucket.
+  return `map_hash_bucket_size 256;
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+map $http_x_forwarded_proto $nomad_scheme {
+    https https;
+    default http;
+}
+
+map "$nomad_scheme://$host" $library_url {
+    default '';
+${Array.from(redirects, ([origin, href]) => `    "${origin}" "${href}";`).join('\n')}
+}
+
+absolute_redirect off;
+proxy_http_version 1.1;
+proxy_buffering off;
+proxy_request_buffering off;
+proxy_read_timeout 1h;
+proxy_send_timeout 1h;
+proxy_set_header Host $http_host;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $connection_upgrade;
+proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+
+server {
+    listen ${uiPort};
+    client_max_body_size 0;
+    ${proxyAuth}
+    location = ${kiwix.path.slice(0, -1)} { return 301 ${kiwix.path}; }
+    location = ${kiwix.path} {
+        if ($library_url = '') { return 404 'Open the Information Library interface in StartOS.'; }
+        return 302 $library_url;
+    }
+    ${sharedRoutes}
+    location / { proxy_pass http://127.0.0.1:${commandCenterPort}; }
+}
+
+server {
+    listen ${containerIp}:${kiwix.port};
+    ${proxyAuth}
+    location / { proxy_pass http://127.0.0.1:${kiwix.port}; }
+}
+
+server {
+    listen ${containerIp}:${kolibriZipPort};
+    location / { proxy_pass http://127.0.0.1:${kolibriZipPort}; }
+}
+`
+}
+
+export const cyberchefConfig = `server {
+    listen 127.0.0.1:${cyberchef.port};
+    absolute_redirect off;
+    location ${cyberchef.path} {
+        alias /usr/share/nginx/html/;
+        index index.html;
+    }
+}
+`
