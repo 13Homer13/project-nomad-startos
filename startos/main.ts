@@ -9,7 +9,6 @@ import {
   cyberchefConfig,
   flatnotes,
   kiwix,
-  kiwixHostId,
   kiwixInterfaceId,
   kolibri,
   kolibriZipPort,
@@ -34,22 +33,16 @@ export const main = sdk.setupMain(async ({ effects }) => {
     throw new Error(i18n('Missing generated secrets; restart the service.'))
   }
 
-  const url = await sdk.host
+  const { url, libraryUrls } = await sdk.host
     .getOwn(effects, uiHostId, (host) => {
-      const iface = host?.bindings[uiPort]?.interfaces['ui']
-      if (!iface) return ''
-      const { addressInfo } = iface
-      const hostnames = addressInfo.nonLocal.hostnames.length
-        ? addressInfo.nonLocal.hostnames
-        : addressInfo.hostnames
-      return hostnames[0] ? addressInfo.toUrl(hostnames[0]) : ''
-    })
-    .const()
-
-  const libraryUrls = await sdk.host
-    .getOwn(effects, kiwixHostId, (host) => {
-      const iface = host?.bindings[kiwix.port]?.interfaces[kiwixInterfaceId]
-      return iface?.addressInfo.nonLocal.format() ?? []
+      const bindings = host?.bindings
+      const ui = bindings?.[uiPort]?.interfaces['ui']?.addressInfo
+      const library = bindings?.[kiwix.port]?.interfaces[kiwixInterfaceId]
+      const primary = ui?.nonLocal.hostnames[0] ?? ui?.hostnames[0]
+      return {
+        url: ui && primary ? ui.toUrl(primary) : '',
+        libraryUrls: library?.addressInfo.nonLocal.format() ?? [],
+      }
     })
     .const()
 

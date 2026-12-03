@@ -23,11 +23,11 @@ The Command Center dashboard is the hub: each tile opens its app, and the Settin
 
 ### Information Library
 
-Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here. The library runs on a separate address to keep archived pages separate from your notes and dashboard. If the tile can't find the library on your current hostname, open the Information Library interface from StartOS.
+Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here. The library runs on a separate address to keep archived pages separate from your notes and dashboard. If you use a public domain for the Command Center, enable it on the **Information Library** interface too. If the tile can't find the library on your current hostname, open the Information Library interface from StartOS.
 
 ### Education Platform
 
-Khan Academy courses with progress tracking. The first time you open it, Kolibri's setup wizard asks you to create a facility and its admin account. Use its HTTPS address: interactive apps don't load from a plain-HTTP address.
+Khan Academy courses with progress tracking. The first time you open it, Kolibri's setup wizard asks you to create a facility and its admin account. Use its HTTPS address for interactive lessons. If you use a public domain, enable its HTTPS address on **Kolibri Content** too.
 
 ### Notes and Data Tools
 

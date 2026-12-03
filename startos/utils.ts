@@ -1,6 +1,5 @@
 export const uiUsername = 'nomad'
 export const uiHostId = 'ui-multi'
-export const kiwixHostId = 'kiwix-multi'
 export const kiwixInterfaceId = 'kiwix'
 export const uiPort = 8080
 export const commandCenterPort = 8081
@@ -46,8 +45,8 @@ export function proxyConfig(containerIp: string, libraryUrls: string[]) {
     .join('\n')
 
   // Kiwix archive scripts must not share the main apps' browser origin.
-  // Map keys are full scheme://host origins, too long for nginx's default bucket.
-  return `map_hash_bucket_size 256;
+  // The map bucket must fit a full DNS name, scheme, and nginx metadata.
+  return `map_hash_bucket_size 512;
 
 map $http_upgrade $connection_upgrade {
     default upgrade;

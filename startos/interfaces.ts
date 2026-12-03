@@ -5,7 +5,6 @@ import {
   cyberchef as toolsApp,
   flatnotes as notesApp,
   kiwix as libraryApp,
-  kiwixHostId,
   kiwixInterfaceId,
   kolibri as educationApp,
   kolibriZipPort,
@@ -24,15 +23,17 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
     realm: null,
   }
 
-  const bindGated = (hostId: string, port: number) =>
-    sdk.MultiHost.of(effects, hostId).bindPort(port, {
+  // Custom domains belong to one StartOS host, not to each origin.
+  const host = sdk.MultiHost.of(effects, uiHostId)
+  const bindGated = (port: number) =>
+    host.bindPort(port, {
       protocol: 'http',
       preferredExternalPort: port,
       addSsl: { preferredExternalPort: port },
       proxy: { auth },
     })
-  const uiOrigin = await bindGated(uiHostId, uiPort)
-  const libraryOrigin = await bindGated(kiwixHostId, libraryApp.port)
+  const uiOrigin = await bindGated(uiPort)
+  const libraryOrigin = await bindGated(libraryApp.port)
 
   const ui = sdk.createInterface(effects, {
     name: i18n('Web UI'),
@@ -104,10 +105,7 @@ export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
   // Kolibri derives its content origin from this port, so the external port must match it.
   // Ungated: a challenge inside the sandboxed iframe breaks HTML5 apps, and it serves only
   // the sandbox page and downloaded course files.
-  const zipOrigin = await sdk.MultiHost.of(
-    effects,
-    'kolibri-zip-multi',
-  ).bindPort(kolibriZipPort, {
+  const zipOrigin = await host.bindPort(kolibriZipPort, {
     protocol: 'http',
     preferredExternalPort: kolibriZipPort,
     addSsl: { preferredExternalPort: kolibriZipPort },

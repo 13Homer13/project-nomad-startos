@@ -97,11 +97,11 @@ The Command Center, Education Platform, Notes, and Data Tools share one StartOS 
 | Data Tools          | `cyberchef`   | ui   | 8080 | `/tools/`     | yes   |
 | Kolibri Content     | `kolibri-zip` | api  | 8311 | `/`           | no    |
 
-The Information Library tile redirects to the library interface on the same hostname and scheme, using its assigned external port. If that address is not enabled, open the library from StartOS instead. Set up the same custom hostname on both bindings to use the tile there.
+All three bindings share one StartOS host. Add a custom domain once, then enable it on each public binding you intend to use. The Information Library tile redirects to the library interface on the same hostname and scheme, using its assigned external port. If that address is not enabled, open the library from StartOS instead.
 
 Kolibri Content serves only Kolibri's sandbox page and downloaded course files. The browser loads them from the page's hostname on port 8311, so enable its HTTPS address at that port on any hostname you use for interactive lessons. The binding is **not gated**: a password challenge inside the sandboxed iframe breaks the content. It is not meant to be opened directly.
 
-The proxy also checks the password on the gated listeners for connections off loopback, including direct requests from other packages. MySQL, Redis and Qdrant publish no interface. MySQL runs with `--mysqlx=OFF` so the X Plugin does not listen on the bridge.
+The proxy also checks the password on the gated listeners for connections off loopback, including direct requests from other packages. The package requires StartOS 0.4.3 or later (`osVersion` in the manifest), whose Basic-auth gate rejects cross-origin browser writes and upgrades; the Command Center has no CSRF protection of its own. MySQL, Redis and Qdrant publish no interface. MySQL runs with `--mysqlx=OFF` so the X Plugin does not listen on the bridge.
 
 ## Installation and First-Run Flow
 
