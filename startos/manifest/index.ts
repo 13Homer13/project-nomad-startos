@@ -7,7 +7,7 @@ export const manifest = setupManifest({
   id: 'project-nomad',
   title: 'Project NOMAD',
   license: 'Apache-2.0',
-  packageRepo: 'https://github.com/13Homer13/project-nomad-startos',
+  packageRepo: 'https://github.com/Start9-Community/project-nomad-startos',
   upstreamRepo: 'https://github.com/Crosstalk-Solutions/project-nomad',
   marketingUrl: 'https://www.projectnomad.us/',
   donationUrl: null,

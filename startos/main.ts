@@ -1,13 +1,14 @@
-import { writeFile } from 'node:fs/promises'
 import { i18n } from './i18n'
 import { storeJson } from './fileModels/store.json'
 import { sdk } from './sdk'
 import {
+  commandCenterPort,
   cyberchefPort,
   flatnotesPort,
   kiwixPort,
   kolibriPort,
   kolibriZipPort,
+  paths,
   uiPort,
 } from './utils'
 
@@ -39,33 +40,16 @@ export const main = sdk.setupMain(async ({ effects }) => {
     .const()
 
   // Host id and internal port come from ollama-startos/startos/utils.ts.
-  const ollamaUrl = await sdk.host
-    .getBridgeAddress(effects, {
-      packageId: 'ollama',
-      hostId: 'api-multi',
-      internalPort: 11434,
-      ssl: false,
-    })
-    .const()
-
-  const links: Record<string, string[]> = {}
-  for (const [hostId, port, ifaceId] of [
-    ['kiwix-multi', kiwixPort, 'kiwix'],
-    ['kolibri-multi', kolibriPort, 'kolibri'],
-    ['notes-multi', flatnotesPort, 'notes'],
-    ['cyberchef-multi', cyberchefPort, 'cyberchef'],
-  ] as const) {
-    links[String(port)] = await sdk.host
-      .getOwn(effects, hostId, (host) => {
-        const iface = host?.bindings[port]?.interfaces[ifaceId]
-        return iface ? iface.addressInfo.nonLocal.format() : []
-      })
-      .const()
-  }
-  await writeFile(
-    sdk.volumes.main.subpath('startos-links.json'),
-    JSON.stringify(links, null, 2),
-  )
+  const ollamaUrl = (await storeJson.read((s) => s.useOllama).const(effects))
+    ? await sdk.host
+        .getBridgeAddress(effects, {
+          packageId: 'ollama',
+          hostId: 'api-multi',
+          internalPort: 11434,
+          ssl: false,
+        })
+        .const()
+    : null
 
   const mysqlSub = sdk.SubContainer.of(
     effects,
@@ -170,7 +154,58 @@ export const main = sdk.setupMain(async ({ effects }) => {
     'cyberchef-sub',
   )
 
+  const containerIp = await sdk.getContainerIp(effects).const()
+
+  const proxySub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'cyberchef' },
+    sdk.Mounts.of()
+      .mountAssets({
+        subpath: 'proxy.conf',
+        mountpoint: '/etc/nginx/conf.d/default.conf',
+        type: 'file',
+      })
+      .mountVolume({
+        volumeId: 'startos',
+        subpath: 'nginx',
+        mountpoint: '/etc/nginx/auth',
+        readonly: true,
+      }),
+    'proxy-sub',
+  )
+  // Kolibri needs the same port for its content origin as the browser sees, so the proxy
+  // takes it on the container IP while Kolibri keeps it on loopback.
+  await proxySub.writeFile(
+    '/etc/nginx/conf.d/kolibri-zip.conf',
+    `server {
+    listen ${containerIp}:${kolibriZipPort};
+    server_name _;
+    absolute_redirect off;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    location / { proxy_pass http://127.0.0.1:${kolibriZipPort}; }
+}
+`,
+  )
+
   return sdk.Daemons.of(effects)
+    .addDaemon('proxy', {
+      subcontainer: proxySub,
+      exec: {
+        command: sdk.useEntrypoint(),
+      },
+      ready: {
+        display: null,
+        fn: () =>
+          sdk.healthCheck.checkPortListening(effects, uiPort, {
+            errorMessage: i18n('The reverse proxy is not ready'),
+            successMessage: i18n('The reverse proxy is ready'),
+          }),
+      },
+      requires: [],
+    })
     .addDaemon('mysql', {
       subcontainer: mysqlSub,
       exec: {
@@ -278,8 +313,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
         env: {
           NOMAD_RUNTIME: 'startos',
           NODE_ENV: 'production',
-          HOST: '0.0.0.0',
-          PORT: String(uiPort),
+          HOST: '127.0.0.1',
+          PORT: String(commandCenterPort),
           APP_KEY: store.appKey,
           DB_HOST: '127.0.0.1',
           DB_PORT: '3306',
@@ -309,6 +344,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
               '--show-error',
               '--max-time',
               '5',
+              // Through the proxy, so this also proves the gated address is routed.
               `http://127.0.0.1:${uiPort}/api/health`,
             ],
             nomadSub,
@@ -319,7 +355,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
             },
           ),
       },
-      requires: ['mysql', 'redis'],
+      requires: ['mysql', 'redis', 'proxy'],
     })
     .addDaemon('kiwix', {
       subcontainer: kiwixSub,
@@ -328,7 +364,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
           '--library',
           '/data/kiwix-library.xml',
           '--monitorLibrary',
-          '--address=all',
+          '--address=127.0.0.1',
+          `--urlRootLocation=${paths.library.slice(0, -1)}`,
         ]),
         // The image's start.sh already adds --port=$PORT, so the port comes from PORT below.
         env: {
@@ -340,7 +377,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         fn: () =>
           sdk.healthCheck.checkWebUrl(
             effects,
-            `http://127.0.0.1:${kiwixPort}/`,
+            `http://127.0.0.1:${kiwixPort}${paths.library}`,
             {
               timeout: 10_000,
               errorMessage: i18n('The information library is not ready'),
@@ -355,7 +392,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
       exec: {
         command: sdk.useEntrypoint(),
         env: {
+          KOLIBRI_LISTEN_ADDRESS: '127.0.0.1',
           KOLIBRI_HTTP_PORT: String(kolibriPort),
+          KOLIBRI_URL_PATH_PREFIX: paths.education,
           KOLIBRI_ZIP_CONTENT_PORT: String(kolibriZipPort),
         },
       },
@@ -364,7 +403,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         fn: () =>
           sdk.healthCheck.checkWebUrl(
             effects,
-            `http://127.0.0.1:${kolibriPort}/`,
+            `http://127.0.0.1:${kolibriPort}${paths.education}`,
             {
               timeout: 10_000,
               errorMessage: i18n('The education platform is not ready'),
@@ -379,7 +418,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
       exec: {
         command: sdk.useEntrypoint(),
         env: {
+          FLATNOTES_HOST: '127.0.0.1',
           FLATNOTES_PORT: String(flatnotesPort),
+          FLATNOTES_PATH_PREFIX: paths.notes.slice(0, -1),
           FLATNOTES_AUTH_TYPE: 'none',
         },
       },
@@ -388,7 +429,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         fn: () =>
           sdk.healthCheck.checkWebUrl(
             effects,
-            `http://127.0.0.1:${flatnotesPort}/`,
+            `http://127.0.0.1:${flatnotesPort}${paths.notes}`,
             {
               timeout: 10_000,
               errorMessage: i18n('Notes is not ready'),
@@ -408,7 +449,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         fn: () =>
           sdk.healthCheck.checkWebUrl(
             effects,
-            `http://127.0.0.1:${cyberchefPort}/`,
+            `http://127.0.0.1:${cyberchefPort}${paths.tools}`,
             {
               timeout: 10_000,
               errorMessage: i18n('Data tools are not ready'),

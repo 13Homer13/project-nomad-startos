@@ -1,147 +1,121 @@
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
-import {
-  cyberchefPort,
-  flatnotesPort,
-  kiwixPort,
-  kolibriPort,
-  kolibriZipPort,
-  uiPort,
-  uiUsername,
-} from './utils'
+import { kolibriZipPort, paths, uiPort, uiUsername } from './utils'
 
 export const setInterfaces = sdk.setupInterfaces(async ({ effects }) => {
+  // Always gated: with no password stored the list is empty and admits nobody,
+  // so a store.json that loses uiPassword locks the address instead of opening it.
   const password = await storeJson.read((s) => s.uiPassword).const(effects)
-  const auth = password
-    ? {
-        type: 'basic' as const,
-        credentials: [{ username: uiUsername, password }],
-        realm: null,
-      }
-    : null
-
-  type Origin = Awaited<
-    ReturnType<ReturnType<typeof sdk.MultiHost.of>['bindPort']>
-  >
-  const receipts: Awaited<ReturnType<Origin['export']>>[] = []
-  const bind = async (
-    hostId: string,
-    internalPort: number,
-    iface: ReturnType<typeof sdk.createInterface>,
-  ) => {
-    const origin = await sdk.MultiHost.of(effects, hostId).bindPort(
-      internalPort,
-      {
-        protocol: 'http',
-        preferredExternalPort: internalPort,
-        addSsl: { preferredExternalPort: internalPort },
-        proxy: auth ? { auth } : null,
-      },
-    )
-    receipts.push(await origin.export([iface]))
+  const auth = {
+    type: 'basic' as const,
+    credentials: password ? [{ username: uiUsername, password }] : [],
+    realm: null,
   }
 
-  await bind(
-    'ui-multi',
+  const uiOrigin = await sdk.MultiHost.of(effects, 'ui-multi').bindPort(
     uiPort,
-    sdk.createInterface(effects, {
-      name: i18n('Web UI'),
-      id: 'ui',
-      description: i18n('The web interface of Project NOMAD'),
-      type: 'ui',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    }),
+    {
+      protocol: 'http',
+      preferredExternalPort: uiPort,
+      addSsl: { preferredExternalPort: uiPort },
+      proxy: { auth },
+    },
   )
 
-  await bind(
-    'kiwix-multi',
-    kiwixPort,
-    sdk.createInterface(effects, {
-      name: i18n('Information Library'),
-      id: 'kiwix',
-      description: i18n(
-        'Offline Wikipedia, medical references, how-to guides and ebooks.',
-      ),
-      type: 'ui',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    }),
-  )
+  const ui = sdk.createInterface(effects, {
+    name: i18n('Web UI'),
+    id: 'ui',
+    description: i18n('The web interface of Project NOMAD'),
+    type: 'ui',
+    masked: false,
+    schemeOverride: null,
+    username: null,
+    path: '',
+    query: {},
+  })
 
-  await bind(
-    'kolibri-multi',
-    kolibriPort,
-    sdk.createInterface(effects, {
-      name: i18n('Education Platform'),
-      id: 'kolibri',
-      description: i18n('Khan Academy courses with progress tracking.'),
-      type: 'ui',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    }),
-  )
+  const kiwix = sdk.createInterface(effects, {
+    name: i18n('Information Library'),
+    id: 'kiwix',
+    description: i18n(
+      'Offline Wikipedia, medical references, how-to guides and ebooks.',
+    ),
+    type: 'ui',
+    masked: false,
+    schemeOverride: null,
+    username: null,
+    path: paths.library,
+    query: {},
+  })
 
-  // Kolibri derives this origin from window.location at the same hostname and
-  // the ZIP_CONTENT_PORT it listens on, so it has to hold the external port too.
-  await bind(
+  const kolibri = sdk.createInterface(effects, {
+    name: i18n('Education Platform'),
+    id: 'kolibri',
+    description: i18n('Khan Academy courses with progress tracking.'),
+    type: 'ui',
+    masked: false,
+    schemeOverride: null,
+    username: null,
+    path: paths.education,
+    query: {},
+  })
+
+  const notes = sdk.createInterface(effects, {
+    name: i18n('Notes'),
+    id: 'notes',
+    description: i18n('Local note-taking with Markdown.'),
+    type: 'ui',
+    masked: false,
+    schemeOverride: null,
+    username: null,
+    path: paths.notes,
+    query: {},
+  })
+
+  const cyberchef = sdk.createInterface(effects, {
+    name: i18n('Data Tools'),
+    id: 'cyberchef',
+    description: i18n('Data encoding, encryption and analysis tools.'),
+    type: 'ui',
+    masked: false,
+    schemeOverride: null,
+    username: null,
+    path: paths.tools,
+    query: {},
+  })
+
+  const receipts = [
+    await uiOrigin.export([ui, kiwix, kolibri, notes, cyberchef]),
+  ]
+
+  // Kolibri derives its content origin from this port, so the external port must match it.
+  // Ungated: a challenge inside the sandboxed iframe breaks HTML5 apps, and it serves only
+  // the sandbox page and downloaded course files.
+  const zipOrigin = await sdk.MultiHost.of(
+    effects,
     'kolibri-zip-multi',
-    kolibriZipPort,
-    sdk.createInterface(effects, {
-      name: i18n('Kolibri Content'),
-      id: 'kolibri-zip',
-      description: i18n(
-        'Interactive course content served by Kolibri. Opened inside the Education Platform.',
-      ),
-      type: 'api',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    }),
-  )
-
-  await bind(
-    'notes-multi',
-    flatnotesPort,
-    sdk.createInterface(effects, {
-      name: i18n('Notes'),
-      id: 'notes',
-      description: i18n('Local note-taking with Markdown.'),
-      type: 'ui',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    }),
-  )
-
-  await bind(
-    'cyberchef-multi',
-    cyberchefPort,
-    sdk.createInterface(effects, {
-      name: i18n('Data Tools'),
-      id: 'cyberchef',
-      description: i18n('Data encoding, encryption and analysis tools.'),
-      type: 'ui',
-      masked: false,
-      schemeOverride: null,
-      username: null,
-      path: '',
-      query: {},
-    }),
+  ).bindPort(kolibriZipPort, {
+    protocol: 'http',
+    preferredExternalPort: kolibriZipPort,
+    addSsl: { preferredExternalPort: kolibriZipPort },
+  })
+  receipts.push(
+    await zipOrigin.export([
+      sdk.createInterface(effects, {
+        name: i18n('Kolibri Content'),
+        id: 'kolibri-zip',
+        description: i18n(
+          'Interactive course content served by Kolibri. Opened inside the Education Platform.',
+        ),
+        type: 'api',
+        masked: false,
+        schemeOverride: null,
+        username: null,
+        path: '',
+        query: {},
+      }),
+    ]),
   )
 
   return receipts

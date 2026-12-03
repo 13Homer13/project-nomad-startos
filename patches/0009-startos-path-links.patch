@@ -1,0 +1,58 @@
+diff --git a/admin/database/seeders/service_seeder.ts b/admin/database/seeders/service_seeder.ts
+index 39390c5..9d4e6d7 100644
+--- a/admin/database/seeders/service_seeder.ts
++++ b/admin/database/seeders/service_seeder.ts
+@@ -40,6 +40,16 @@ const STARTOS_BUNDLED_SERVICES = new Set([
+   SERVICE_NAMES.QDRANT,
+ ])
+ 
++// The package serves each app at a path of its one gated address, so a tile opens that path
++// on whatever address the admin is browsing from. Keep equal to the interface paths in
++// the package's startos/interfaces.ts.
++const STARTOS_UI_LOCATIONS: Record<string, string> = {
++  [SERVICE_NAMES.KIWIX]: '/library/',
++  [SERVICE_NAMES.KOLIBRI_GEN2]: '/education/',
++  [SERVICE_NAMES.FLATNOTES]: '/notes/',
++  [SERVICE_NAMES.CYBERCHEF]: '/tools/',
++}
++
+ export default class ServiceSeeder extends BaseSeeder {
+   // Use environment variable with fallback to production default
+   private static NOMAD_STORAGE_ABS_PATH = env.get(
+@@ -682,6 +692,7 @@ export default class ServiceSeeder extends BaseSeeder {
+       'is_custom',
+       'installed',
+       'installation_status',
++      'ui_location',
+     ])
+     const existingServiceMap = new Map(existingServices.map((s) => [s.service_name, s]))
+ 
+@@ -689,7 +700,10 @@ export default class ServiceSeeder extends BaseSeeder {
+       (service) =>
+         STARTOS_BUNDLED_SERVICES.has(service.service_name) ||
+         service.service_name === SERVICE_NAMES.OLLAMA
+-    )
++    ).map((service) => ({
++      ...service,
++      ui_location: STARTOS_UI_LOCATIONS[service.service_name] ?? service.ui_location,
++    }))
+ 
+     const newServices = catalog
+       .filter((service) => !existingServiceMap.has(service.service_name))
+@@ -720,10 +734,15 @@ export default class ServiceSeeder extends BaseSeeder {
+         }
+         continue
+       }
+-      if (!existing.installed || existing.installation_status !== 'idle') {
++      if (
++        !existing.installed ||
++        existing.installation_status !== 'idle' ||
++        existing.ui_location !== service.ui_location
++      ) {
+         await Service.query().where('service_name', service.service_name).update({
+           installed: true,
+           installation_status: 'idle',
++          ui_location: service.ui_location,
+         })
+       }
+     }

@@ -51,7 +51,16 @@ const dict = {
   'Set the web UI password before starting Project NOMAD': 39,
 
   // dependencies.ts
-  'Optional: local AI chat and embeddings. Install the Ollama package and Project NOMAD uses it automatically.': 40,
+  'Optional: local AI chat and embeddings, turned on with the AI Assistant action.': 40,
+
+  // main.ts (proxy)
+  'The reverse proxy is ready': 41,
+  'The reverse proxy is not ready': 42,
+  // actions/aiAssistant.ts
+  'Use Ollama': 43,
+  'On: the AI assistant and knowledge base use the Ollama package, and StartOS lists it as a dependency to install and keep running. Off: the AI pages report the assistant as unavailable, whether or not Ollama is installed.': 44,
+  'AI Assistant': 45,
+  'Turn the local AI assistant on or off. It runs on the Ollama package. Saving restarts Project NOMAD if it is running.': 46,
 } as const
 
 /**

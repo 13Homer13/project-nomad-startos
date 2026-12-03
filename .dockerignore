@@ -1,7 +1,11 @@
-**/.git
+.git
 .gitmodules
-**/node_modules
+node_modules
 javascript
 ncc-cache
 docker-images
 *.s9pk
+
+# The submodule's own .git file and any host node_modules inside it
+upstream-project/.git
+upstream-project/**/node_modules

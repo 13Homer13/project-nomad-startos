@@ -6,6 +6,7 @@ const shape = z.looseObject({
   mysqlRootPassword: z.string().optional().catch(undefined),
   mysqlPassword: z.string().optional().catch(undefined),
   uiPassword: z.string().optional().catch(undefined),
+  useOllama: z.boolean().catch(false),
 })
 
 export const storeJson = FileHelper.json(

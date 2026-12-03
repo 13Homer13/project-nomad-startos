@@ -1,5 +1,5 @@
 # Project NOMAD Command Center image, built from the pinned upstream submodule
-# (v1.35.2) with patches/*.patch applied on top. Stages mirror upstream/Dockerfile.
+# (v1.35.2) with patches/*.patch applied on top. Stages mirror upstream-project/Dockerfile.
 
 # 22.23.5 is the 11 Nov 2026 security release for the 22 line
 # Digest is the multi-arch index for node:22.23.5-slim, so a cached
@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y \
 FROM base AS patched
 RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY upstream/ /src/
+COPY upstream-project/ /src/
 COPY patches/ /patches/
 RUN set -eux; \
     rm -f /src/.git; \
