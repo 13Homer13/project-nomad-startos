@@ -4,18 +4,11 @@ This policy covers the Project NOMAD StartOS package: the code in this repositor
 carries, and how it configures and runs Project NOMAD. A vulnerability in Project NOMAD itself belongs
 with its upstream project; follow [upstream's own security policy](https://github.com/Crosstalk-Solutions/project-nomad/blob/main/SECURITY.md).
 
-<!--
-TODO: fill in the contact below, then delete these comments.
-See project-structure.md § SECURITY.md in the packaging guide.
--->
-
 ## Reporting a vulnerability
 
 Email your report privately, never in a public issue, pull request or discussion:
 
-<!-- TODO: an address you read, and the fingerprint and location of an OpenPGP key if you have one. -->
-
-- Email:
+- Email: h0mer13@proton.me
 
 Include:
 
