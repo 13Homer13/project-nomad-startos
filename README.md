@@ -36,28 +36,28 @@ The Command Center image is built from the pinned upstream submodule by the root
 
 The patches, each applied in numeric order:
 
-| Patch                                    | Purpose                                                                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `0001-startos-service-backend.patch`     | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`   |
-| `0002-startos-providers-seeder.patch`    | Skip boot-time Docker fixers; seed only the bundled apps and Ollama             |
-| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI              |
-| `0004-startos-disk-gpu-benchmark.patch`  | Write disk info and run the benchmark locally; GPU is the Ollama package's job  |
-| `0008-startos-boot-races.patch`          | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`     |
-| `0010-startos-app-endpoints.patch`       | Use the package's app routes and probe the Ollama dependency without a remote fallback |
+| Patch                                     | Purpose                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| `0001-startos-service-backend.patch`      | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`          |
+| `0002-startos-providers-seeder.patch`     | Skip boot-time Docker fixers; seed only the bundled apps and Ollama                    |
+| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI                       |
+| `0004-startos-disk-gpu-benchmark.patch`   | Write disk info and run the benchmark locally; GPU is the Ollama package's job         |
+| `0008-startos-boot-races.patch`           | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`         |
+| `0010-startos-app-endpoints.patch`        | Use the package's app routes and probe the Ollama dependency without a remote fallback |
 
 Every app listens on `127.0.0.1` only. The `proxy` daemon is the only one that listens on the container's bridge address.
 
-| Subcontainer    | Image                       | Purpose                                                                         |
-| --------------- | --------------------------- | ------------------------------------------------------------------------------- |
+| Subcontainer    | Image                       | Purpose                                                                          |
+| --------------- | --------------------------- | -------------------------------------------------------------------------------- |
 | `proxy-sub`     | `ghcr.io/gchq/cyberchef`    | Reverse proxy for the main UI (8080), library (8090), and Kolibri content (8311) |
-| `nomad-sub`     | this package's Dockerfile   | The Command Center on 8081, and the one-shot that seeds the Kiwix library       |
-| `mysql-sub`     | `mysql`                     | The database on 3306                                                            |
-| `redis-sub`     | `redis`                     | The queue and cache on 6379                                                     |
-| `qdrant-sub`    | `qdrant/qdrant`             | Embeddings for the knowledge base on 6333/6334                                  |
-| `kiwix-sub`     | `ghcr.io/kiwix/kiwix-serve` | Offline library on 8090, under `/library`                                       |
-| `kolibri-sub`   | `learningequality/kolibri`  | Courses on 8310 under `/education/`, and its content server on 8311             |
-| `flatnotes-sub` | `dullage/flatnotes`         | Notes on 8200, under `/notes`                                                   |
-| `cyberchef-sub` | `ghcr.io/gchq/cyberchef`    | Data tools on 8100, under `/tools/`                                             |
+| `nomad-sub`     | this package's Dockerfile   | The Command Center on 8081, and the one-shot that seeds the Kiwix library        |
+| `mysql-sub`     | `mysql`                     | The database on 3306                                                             |
+| `redis-sub`     | `redis`                     | The queue and cache on 6379                                                      |
+| `qdrant-sub`    | `qdrant/qdrant`             | Embeddings for the knowledge base on 6333/6334                                   |
+| `kiwix-sub`     | `ghcr.io/kiwix/kiwix-serve` | Offline library on 8090, under `/library`                                        |
+| `kolibri-sub`   | `learningequality/kolibri`  | Courses on 8310 under `/education/`, and its content server on 8311              |
+| `flatnotes-sub` | `dullage/flatnotes`         | Notes on 8200, under `/notes`                                                    |
+| `cyberchef-sub` | `ghcr.io/gchq/cyberchef`    | Data tools on 8100, under `/tools/`                                              |
 
 The CyberChef image doubles as the nginx reverse proxy without adding another image. `startos/utils.ts` defines the apps' ports and paths and uses them to generate both nginx configs. Kiwix and Kolibri content each use the same port for the proxy on the container IP and the app on loopback.
 
@@ -65,12 +65,12 @@ The CyberChef image doubles as the nginx reverse proxy without adding another im
 
 Four volumes. The `content` volume is the only one not backed up.
 
-| Volume    | Mount point                          | Holds                                                                  |
-| --------- | ------------------------------------ | ---------------------------------------------------------------------- |
-| `main`    | `/app/storage` (Command Center)      | Settings, notes, knowledge-base uploads, Qdrant, the Kolibri home, logs |
-| `content` | `/app/storage/zim`, `/app/storage/maps`, `/data` (Kiwix) | ZIM libraries and map extracts                    |
-| `db`      | `/var/lib/mysql` (MySQL)             | The database                                                           |
-| `startos` | `/etc/nginx/auth` (proxy, read-only; `nginx/` only) | `store.json` with the generated secrets, and `nginx/htpasswd` |
+| Volume    | Mount point                                              | Holds                                                                   |
+| --------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `main`    | `/app/storage` (Command Center)                          | Settings, notes, knowledge-base uploads, Qdrant, the Kolibri home, logs |
+| `content` | `/app/storage/zim`, `/app/storage/maps`, `/data` (Kiwix) | ZIM libraries and map extracts                                          |
+| `db`      | `/var/lib/mysql` (MySQL)                                 | The database                                                            |
+| `startos` | `/etc/nginx/auth` (proxy, read-only; `nginx/` only)      | `store.json` with the generated secrets, and `nginx/htpasswd`           |
 
 ## File Models
 
@@ -125,14 +125,14 @@ No dependency tasks are created; with **Use Ollama** on, a missing or stopped Ol
 
 Each daemon has one check. A failure means that daemon is not answering, not that the service is merely slow — the first place to look is the service log for the failing daemon.
 
-| Daemon  | What it probes                                    | Notes                                                     |
-| ------- | ------------------------------------------------- | --------------------------------------------------------- |
-| `mysql` | `SELECT 1` as `nomad_user` over TCP               | Internal only; a failure also blocks the Command Center    |
-| `redis` | `redis-cli ping`                                  | Internal only                                              |
-| `qdrant` | `GET /readyz`                                    | Internal only                                              |
-| `proxy` | the gated port is listening                       | Internal only; a failure takes every interface down        |
-| `nomad` | `GET /api/health` through the proxy               | Five-minute grace period while the first-start migrations run |
-| apps    | each app's own path, on its loopback port         | Any HTTP response passes; the four app tiles depend on this |
+| Daemon   | What it probes                            | Notes                                                         |
+| -------- | ----------------------------------------- | ------------------------------------------------------------- |
+| `mysql`  | `SELECT 1` as `nomad_user` over TCP       | Internal only; a failure also blocks the Command Center       |
+| `redis`  | `redis-cli ping`                          | Internal only                                                 |
+| `qdrant` | `GET /readyz`                             | Internal only                                                 |
+| `proxy`  | the gated port is listening               | Internal only; a failure takes every interface down           |
+| `nomad`  | `GET /api/health` through the proxy       | Five-minute grace period while the first-start migrations run |
+| apps     | each app's own path, on its loopback port | Any HTTP response passes; the four app tiles depend on this   |
 
 If `nomad` fails after the grace period while the apps are green, check the proxy's log first, then the entrypoint's migration or seed lines. If an app fails, its own log gives the cause.
 
