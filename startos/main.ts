@@ -62,7 +62,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'mysql' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'db',
+      volume: sdk.volumes.db,
       subpath: null,
       mountpoint: '/var/lib/mysql',
       readonly: false,
@@ -81,7 +81,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'qdrant' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: 'qdrant',
       mountpoint: '/qdrant/storage',
       readonly: false,
@@ -94,19 +94,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
     { imageId: 'nomad' },
     sdk.Mounts.of()
       .mountVolume({
-        volumeId: 'main',
+        volume: sdk.volumes.main,
         subpath: null,
         mountpoint: '/app/storage',
         readonly: false,
       })
       .mountVolume({
-        volumeId: 'content',
+        volume: sdk.volumes.content,
         subpath: 'zim',
         mountpoint: '/app/storage/zim',
         readonly: false,
       })
       .mountVolume({
-        volumeId: 'content',
+        volume: sdk.volumes.content,
         subpath: 'maps',
         mountpoint: '/app/storage/maps',
         readonly: false,
@@ -118,7 +118,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'kiwix' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'content',
+      volume: sdk.volumes.content,
       subpath: 'zim',
       mountpoint: '/data',
       readonly: false,
@@ -130,7 +130,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'kolibri' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: 'kolibri-gen2',
       mountpoint: '/kolibri',
       readonly: false,
@@ -142,7 +142,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'flatnotes' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: 'flatnotes',
       mountpoint: '/data',
       readonly: false,
@@ -160,7 +160,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'cyberchef' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'startos',
+      volume: sdk.volumes.startos,
       subpath: 'nginx',
       mountpoint: '/etc/nginx/auth',
       readonly: true,
