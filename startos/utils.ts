@@ -58,6 +58,27 @@ map $http_x_forwarded_proto $nomad_scheme {
     default http;
 }
 
+map "$nomad_scheme://$http_host" $nomad_request_origin {
+    ~^(?<nomad_http_origin>http://.+):80$ $nomad_http_origin;
+    ~^(?<nomad_https_origin>https://.+):443$ $nomad_https_origin;
+    default "$nomad_scheme://$http_host";
+}
+
+map "$request_method:$http_upgrade" $nomad_check_origin {
+    ~^(GET|HEAD|OPTIONS|TRACE):$ 0;
+    default 1;
+}
+
+map "$nomad_check_origin:$http_sec_fetch_site:$http_origin" $nomad_browser_origin {
+    ~^0: $nomad_request_origin;
+    "1::" $nomad_request_origin;
+    "1:none:" $nomad_request_origin;
+    "1:same-origin:" $nomad_request_origin;
+    "1:same-origin:null" $nomad_request_origin;
+    ~^1:(?:same-origin|none)?: $http_origin;
+    default '';
+}
+
 map "$nomad_scheme://$host" $library_url {
     default '';
 ${Array.from(redirects, ([origin, href]) => `    "${origin}" "${href}";`).join('\n')}
@@ -80,6 +101,9 @@ server {
     listen ${uiPort};
     client_max_body_size 0;
     ${proxyAuth}
+    # Basic-auth browser writes and upgrades require the main origin.
+    # Early 0.4.3 images do not enforce this at the StartOS gate.
+    if ($nomad_browser_origin != $nomad_request_origin) { return 403; }
     location = ${kiwix.path.slice(0, -1)} { return 301 ${kiwix.path}; }
     location = ${kiwix.path} {
         if ($library_url = '') { return 404 'Open the Information Library interface in StartOS.'; }
