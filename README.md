@@ -36,70 +36,72 @@ The Command Center image is built from the pinned upstream submodule by the root
 
 The patches, each applied in numeric order:
 
-| Patch                                    | Purpose                                                                         |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `0001-startos-service-backend.patch`     | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`   |
-| `0002-startos-providers-seeder.patch`    | Skip boot-time Docker fixers; seed only the bundled apps and Ollama             |
-| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI              |
-| `0004-startos-disk-gpu-benchmark.patch`  | Write disk info and run the benchmark locally; GPU is the Ollama package's job  |
-| `0006-startos-links.patch`               | Serve app links from this package's interface addresses instead of guessing     |
-| `0007-startos-ollama.patch`              | Take Ollama from the package's bridge address; hide the remote-host setting     |
-| `0008-startos-boot-races.patch`          | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`     |
+| Patch                                     | Purpose                                                                                |
+| ----------------------------------------- | -------------------------------------------------------------------------------------- |
+| `0001-startos-service-backend.patch`      | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`          |
+| `0002-startos-providers-seeder.patch`     | Skip boot-time Docker fixers; seed only the bundled apps and Ollama                    |
+| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI                       |
+| `0004-startos-disk-gpu-benchmark.patch`   | Write disk info and run the benchmark locally; GPU is the Ollama package's job         |
+| `0008-startos-boot-races.patch`           | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`         |
+| `0010-startos-app-endpoints.patch`        | Use the package's app routes and probe the Ollama dependency without a remote fallback |
 
-| Subcontainer  | Image                    | Purpose                                                                |
-| ------------- | ------------------------ | ---------------------------------------------------------------------- |
-| `nomad-sub`   | this package's Dockerfile | The Command Center on 8080, and the one-shot that seeds the Kiwix library |
-| `mysql-sub`   | `mysql`                  | The database on 3306                                                   |
-| `redis-sub`   | `redis`                  | The queue and cache on 6379                                            |
-| `qdrant-sub`  | `qdrant/qdrant`          | Embeddings for the knowledge base on 6333/6334                         |
-| `kiwix-sub`   | `ghcr.io/kiwix/kiwix-serve` | Offline library on 8090                                             |
-| `kolibri-sub` | `learningequality/kolibri` | Courses on 8310, zip content on 8311                                  |
-| `flatnotes-sub` | `dullage/flatnotes`    | Notes on 8200                                                          |
-| `cyberchef-sub` | `ghcr.io/gchq/cyberchef` | Data tools on 8100                                                    |
+Every app listens on `127.0.0.1` only. The `proxy` daemon is the only one that listens on the container's bridge address.
 
-CyberChef's container gets a packaged nginx config that moves it off the image's default port; the others run their images unmodified.
+| Subcontainer    | Image                       | Purpose                                                                          |
+| --------------- | --------------------------- | -------------------------------------------------------------------------------- |
+| `proxy-sub`     | `ghcr.io/gchq/cyberchef`    | Reverse proxy for the main UI (8080), library (8090), and Kolibri content (8311) |
+| `nomad-sub`     | this package's Dockerfile   | The Command Center on 8081, and the one-shot that seeds the Kiwix library        |
+| `mysql-sub`     | `mysql`                     | The database on 3306                                                             |
+| `redis-sub`     | `redis`                     | The queue and cache on 6379                                                      |
+| `qdrant-sub`    | `qdrant/qdrant`             | Embeddings for the knowledge base on 6333/6334                                   |
+| `kiwix-sub`     | `ghcr.io/kiwix/kiwix-serve` | Offline library on 8090, under `/library`                                        |
+| `kolibri-sub`   | `learningequality/kolibri`  | Courses on 8310 under `/education/`, and its content server on 8311              |
+| `flatnotes-sub` | `dullage/flatnotes`         | Notes on 8200, under `/notes`                                                    |
+| `cyberchef-sub` | `ghcr.io/gchq/cyberchef`    | Data tools on 8100, under `/tools/`                                              |
+
+The CyberChef image doubles as the nginx reverse proxy without adding another image. `startos/utils.ts` defines the apps' ports and paths and uses them to generate both nginx configs. Kiwix and Kolibri content each use the same port for the proxy on the container IP and the app on loopback.
 
 ## Volume and Data Layout
 
-Four volumes. Only three are mounted into a subcontainer, and the `content` volume is the only one not backed up.
+Four volumes. The `content` volume is the only one not backed up.
 
-| Volume    | Mount point                          | Holds                                                                  |
-| --------- | ------------------------------------ | ---------------------------------------------------------------------- |
-| `main`    | `/app/storage` (Command Center)      | Settings, notes, knowledge-base uploads, Qdrant, the Kolibri home, logs |
-| `content` | `/app/storage/zim`, `/app/storage/maps`, `/data` (Kiwix) | ZIM libraries and map extracts                    |
-| `db`      | `/var/lib/mysql` (MySQL)             | The database                                                           |
-| `startos` | none                                 | `store.json` with the generated secrets                                |
-
-`startos-links.json` is written to `main` on every start and read by the Command Center's link builder.
+| Volume    | Mount point                                              | Holds                                                                   |
+| --------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `main`    | `/app/storage` (Command Center)                          | Settings, notes, knowledge-base uploads, Qdrant, the Kolibri home, logs |
+| `content` | `/app/storage/zim`, `/app/storage/maps`, `/data` (Kiwix) | ZIM libraries and map extracts                                          |
+| `db`      | `/var/lib/mysql` (MySQL)                                 | The database                                                            |
+| `startos` | `/etc/nginx/auth` (proxy, read-only; `nginx/` only)      | `store.json` with the generated secrets, and `nginx/htpasswd`           |
 
 ## File Models
 
-`store.json` on the `startos` volume is the only model. It holds `appKey`, `mysqlRootPassword`, `mysqlPassword`, and `uiPassword`.
+`store.json` on the `startos` volume is the only model. It holds `appKey`, `mysqlRootPassword`, `mysqlPassword`, `uiPassword`, and `useOllama`.
+
+`nginx/htpasswd` on the same volume has no model. Init rewrites it from `uiPassword` whenever that changes, and the proxy re-reads it on every request, so a rotation reaches the proxy without a restart. A hand edit lasts only until the next init. It is empty while no password is set, which closes the gated listeners to clients off loopback.
 
 The first three are generated by init whenever they are empty, which is what a fresh install needs. A `store.json` lost while the database survives is not healed: MySQL applies its password only to a new data directory, so regenerated passwords no longer match the existing database, and a restore from backup is the fix. `uiPassword` is generated only by the Set Web UI Password action. Init never overwrites a value that exists, so a hand edit survives unless that key was emptied; writing one yourself must use the same character set and length the package generates.
 
-`startos-links.json` on `main` has no model: `main.ts` rewrites it on every start and on any change to an interface address, and a hand edit is lost.
-
 ## Dependencies
 
-One optional dependency, **Ollama**, `kind: running` with its `primary` health check. Its bridge address is resolved in `main.ts` and passed to the Command Center as `NOMAD_OLLAMA_URL`; nothing is written when it is absent, and the AI assistant simply reports itself unavailable. No package volume is mounted.
+One optional dependency, **Ollama**, `kind: running` with its `primary` health check, enabled only while `useOllama` in `store.json` is true (set by the **AI Assistant** action). While enabled, its bridge address is resolved in `main.ts` and passed to the Command Center as `NOMAD_OLLAMA_URL`; while disabled the AI assistant has no endpoint. NOMAD does not use a custom or saved remote model server on StartOS. An Ollama dependency that stops responding remains installed in the Command Center but is shown as stopped. No Ollama volume is mounted.
 
 ## Network Access and Interfaces
 
-Six HTTP interfaces, every one behind the same StartOS basic-auth gate.
+The Command Center, Education Platform, Notes, and Data Tools share one StartOS basic-auth gate. The Information Library uses the same password on a separate origin so scripts from ZIM archives cannot run as the other apps. The browser asks separately for the library. Until a password is set neither gate admits anyone.
 
-| Interface        | Id            | Type | Port |
-| ---------------- | ------------- | ---- | ---- |
-| Web UI           | `ui`          | ui   | 8080 |
-| Information Library | `kiwix`    | ui   | 8090 |
-| Education Platform | `kolibri`   | ui   | 8310 |
-| Kolibri Content  | `kolibri-zip` | api  | 8311 |
-| Notes            | `notes`       | ui   | 8200 |
-| Data Tools       | `cyberchef`   | ui   | 8100 |
+| Interface           | Id            | Type | Port | Path          | Gated |
+| ------------------- | ------------- | ---- | ---- | ------------- | ----- |
+| Web UI              | `ui`          | ui   | 8080 | `/`           | yes   |
+| Information Library | `kiwix`       | ui   | 8090 | `/library/`   | yes   |
+| Education Platform  | `kolibri`     | ui   | 8080 | `/education/` | yes   |
+| Notes               | `notes`       | ui   | 8080 | `/notes/`     | yes   |
+| Data Tools          | `cyberchef`   | ui   | 8080 | `/tools/`     | yes   |
+| Kolibri Content     | `kolibri-zip` | api  | 8311 | `/`           | no    |
 
-The Kolibri Content interface is the alternate origin Kolibri loads interactive exercises from. It asks for the same external port as its internal port so the page's derived URL reaches it, but StartOS treats that as a preference: the HTTPS address's port is the one that matches, and the plain-HTTP address may be given a different port. Interactive exercises therefore work from the HTTPS address; the interface is not meant to be opened directly.
+All three bindings share one StartOS host. Add a custom domain once, then enable it on each public binding you intend to use. The Information Library tile redirects to the library interface on the same hostname and scheme, using its assigned external port. If that address is not enabled, open the library from StartOS instead.
 
-MySQL, Redis and Qdrant are loopback listeners and publish no interface (MySQL runs with `--mysqlx=OFF` so the X Plugin does not listen on the bridge).
+Kolibri Content serves only Kolibri's sandbox page and downloaded course files. The browser loads them from the page's hostname on port 8311, so enable its HTTPS address at that port on any hostname you use for interactive lessons. The binding is **not gated**: a password challenge inside the sandboxed iframe breaks the content. It is not meant to be opened directly.
+
+The proxy also checks the password on the gated listeners for connections off loopback, including direct requests from other packages. The main listener additionally rejects a browser write or upgrade whose `Origin` is not its own, because the Command Center has no CSRF protection of its own and the StartOS builds that admit this package do not all check origin at their own gate. Safe reads, and clients that send no browser origin headers, pass. MySQL, Redis and Qdrant publish no interface. MySQL runs with `--mysqlx=OFF` so the X Plugin does not listen on the bridge.
 
 ## Installation and First-Run Flow
 
@@ -109,31 +111,34 @@ The easy-setup wizard is available from the Command Center and is the intended p
 
 ## Actions
 
-**Set Web UI Password** / **Reset Web UI Password** (one action whose name changes with state) — run it from the critical task on first install, or later to rotate the credential. It replaces `uiPassword` in `store.json`, so every interface starts challenging the new password immediately; browsers cache the old one, so a private window is the quickest way to see the change. It takes a moment and does not interrupt a running service beyond a proxy reconfiguration. Running it again is safe and always replaces the previous value; the new password is displayed once.
+**Set Web UI Password** / **Reset Web UI Password** (one action whose name changes with state) — run it from the critical task on first install, or later to rotate the credential. It replaces `uiPassword` in `store.json`, so both gated addresses start challenging the new password; browsers cache the old one, so a private window is the quickest way to see the change. It takes a moment and does not interrupt a running service beyond a proxy reconfiguration. Running it again is safe and always replaces the previous value; the new password is displayed once.
+
+**AI Assistant** — a toggle, **Use Ollama**, stored as `useOllama` in `store.json` (default off). Turning it on enables the Ollama dependency, so StartOS shows Ollama as a dependency to install and keep running (an unmet one is flagged, not enforced: NOMAD still starts, with the AI pages unavailable); saving restarts NOMAD. Turning it off drops the dependency and `NOMAD_OLLAMA_URL`.
 
 ## Tasks
 
 One task is created, the critical Set Web UI Password task, raised whenever `uiPassword` is empty. Running the action clears it. It returns if the password is cleared again.
 
-No dependency tasks are created; an absent Ollama package is reported through the dependency itself and by the AI pages.
+No dependency tasks are created; with **Use Ollama** on, a missing or stopped Ollama is reported through the dependency itself.
 
 ## Health Checks
 
 Each daemon has one check. A failure means that daemon is not answering, not that the service is merely slow — the first place to look is the service log for the failing daemon.
 
-| Daemon  | What it probes                                    | Notes                                                     |
-| ------- | ------------------------------------------------- | --------------------------------------------------------- |
-| `mysql` | `SELECT 1` as `nomad_user` over TCP               | Internal only; a failure also blocks the Command Center    |
-| `redis` | `redis-cli ping`                                  | Internal only                                              |
-| `qdrant` | `GET /readyz`                                    | Internal only                                              |
-| `nomad` | `GET /api/health`                                 | Five-minute grace period while the first-start migrations run |
-| apps    | each app's own HTTP root                          | The four app tiles also depend on this                     |
+| Daemon   | What it probes                            | Notes                                                         |
+| -------- | ----------------------------------------- | ------------------------------------------------------------- |
+| `mysql`  | `SELECT 1` as `nomad_user` over TCP       | Internal only; a failure also blocks the Command Center       |
+| `redis`  | `redis-cli ping`                          | Internal only                                                 |
+| `qdrant` | `GET /readyz`                             | Internal only                                                 |
+| `proxy`  | the gated port is listening               | Internal only; a failure takes every interface down           |
+| `nomad`  | `GET /api/health` through the proxy       | Five-minute grace period while the first-start migrations run |
+| apps     | each app's own path, on its loopback port | Any HTTP response passes; the four app tiles depend on this   |
 
-If `nomad` fails after the grace period, the entrypoint's migration or seed log lines give the cause. If an app fails, its own log does.
+If `nomad` fails after the grace period while the apps are green, check the proxy's log first, then the entrypoint's migration or seed lines. If an app fails, its own log gives the cause.
 
 ## Backups and Restore
 
-The database is **dumped and replayed**, not copied: `withMysqlDump` runs `mysqldump` on backup and rebuilds the schema, the `nomad_user` account and the data on restore. The `main` and `startos` volumes are copied wholesale, so settings, notes, Kolibri progress, knowledge-base uploads, embeddings and the generated secrets come back.
+The `main`, `db` and `startos` volumes are copied wholesale with the service stopped. MySQL's data directory is copied rather than dumped — InnoDB recovers from the copy as it would after a power loss — so the database, its accounts and the generated secrets that match them come back together, along with settings, notes, Kolibri progress, knowledge-base uploads and embeddings.
 
 The `content` volume is deliberately excluded — it is large and re-downloadable from the Command Center. A restored instance therefore starts with an empty library and maps until content is downloaded again, while the catalog, notes and AI knowledge base are intact. Ollama is not part of the backup; install it before or after a restore, and its models are re-downloaded through its own package.
 
@@ -144,9 +149,9 @@ The `content` volume is deliberately excluded — it is large and re-downloadabl
 3. **Updates and start/stop come from StartOS.** In-app update buttons, auto-update schedules and the updater worker are gone; the update page retains only the content-update sections.
 4. **Legacy Kolibri and Translate are not present.**
 5. **GPU passthrough is not configured here.** Install the Ollama package; its package owns detection and device access.
-6. **AI needs Ollama.** The AI settings pages work only when that package is installed.
+6. **AI needs Ollama.** The AI settings pages work only with **Use Ollama** on and the Ollama package running.
 7. **Downloaded content is not backed up**, and it can be many gigabytes; watch the disk usage on the System page.
-8. **The benchmark leaderboard submission only accepts a run made entirely on this box.** A remote AI host blocks submission until it is cleared.
+8. **Kolibri's HTML5 apps require the content origin on port 8311.** Use the HTTPS address. Exercises that render in the page itself are unaffected.
 
 ---
 
@@ -159,6 +164,7 @@ architectures:
   - x86_64
   - aarch64
 subcontainers:
+  - proxy-sub
   - nomad-sub # Command Center + kiwix-library oneshot
   - mysql-sub
   - redis-sub
@@ -171,25 +177,27 @@ volumes:
   main: /app/storage # plus content subpaths in nomad-sub
   content: /app/storage/zim, /app/storage/maps, /data
   db: /var/lib/mysql
-  startos: unmounted; store.json
+  startos: store.json; nginx/ mounted read-only at /etc/nginx/auth in proxy-sub
 file_models:
   - startos/store.json
 startos_managed_env_vars:
   - NOMAD_RUNTIME
   - APP_KEY
   - DB_PASSWORD
-  - NOMAD_OLLAMA_URL # only while the Ollama package is installed
+  - NOMAD_BUNDLED_APPS # routes from startos/utils.ts
+  - NOMAD_OLLAMA_URL # only with Use Ollama enabled and a resolved bridge address
 dependencies:
-  - ollama # optional, running, health check primary
+  - ollama # optional (enabled by useOllama), running, health check primary
 interfaces:
   ui: { type: ui, port: 8080 }
-  kiwix: { type: ui, port: 8090 }
-  kolibri: { type: ui, port: 8310 }
-  kolibri-zip: { type: api, port: 8311 }
-  notes: { type: ui, port: 8200 }
-  cyberchef: { type: ui, port: 8100 }
+  kiwix: { type: ui, port: 8090 } # path /library/; separate origin
+  kolibri: { type: ui, port: 8080 } # path /education/
+  notes: { type: ui, port: 8080 } # path /notes/
+  cyberchef: { type: ui, port: 8080 } # path /tools/
+  kolibri-zip: { type: api, port: 8311 } # ungated
 actions:
   - set-password
+  - ai-assistant
 tasks:
   - { action: set-password, severity: critical }
 health_checks:

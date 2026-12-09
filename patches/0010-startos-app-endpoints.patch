@@ -1,0 +1,495 @@
+diff --git a/admin/app/controllers/easy_setup_controller.ts b/admin/app/controllers/easy_setup_controller.ts
+index 34276f4..3d32378 100644
+--- a/admin/app/controllers/easy_setup_controller.ts
++++ b/admin/app/controllers/easy_setup_controller.ts
+@@ -1,7 +1,7 @@
+ import { SystemService } from '#services/system_service'
+ import { ZimService } from '#services/zim_service'
+ import { CollectionManifestService } from '#services/collection_manifest_service'
+-import KVStore from '#models/kv_store'
++import { remoteOllamaURL } from '#services/startos_service_backend'
+ import { inject } from '@adonisjs/core'
+ import type { HttpContext } from '@adonisjs/core/http'
+ 
+@@ -15,7 +15,7 @@ export default class EasySetupController {
+   async index({ inertia }: HttpContext) {
+     const [services, remoteOllamaUrl] = await Promise.all([
+       this.systemService.getServices({ installedOnly: false }),
+-      KVStore.getValue('ai.remoteOllamaUrl'),
++      remoteOllamaURL(),
+     ])
+     return inertia.render('easy-setup/index', {
+       system: {
+diff --git a/admin/app/controllers/ollama_controller.ts b/admin/app/controllers/ollama_controller.ts
+index d0dce83..db2b412 100644
+--- a/admin/app/controllers/ollama_controller.ts
++++ b/admin/app/controllers/ollama_controller.ts
+@@ -1,5 +1,6 @@
+ import { ChatService } from '#services/chat_service'
+ import { DockerService } from '#services/docker_service'
++import { isStartosRuntime, MANAGED_BY_STARTOS, remoteOllamaURL } from '#services/startos_service_backend'
+ import { OllamaService, type NomadChatUsage } from '#services/ollama_service'
+ import { TokenCalibrationService } from '#services/token_calibration_service'
+ import { RagPipelineService } from '#services/rag_pipeline_service'
+@@ -392,7 +393,7 @@ export default class OllamaController {
+   }
+ 
+   async remoteStatus() {
+-    const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++    const remoteUrl = await remoteOllamaURL()
+     if (!remoteUrl) {
+       return { configured: false, connected: false }
+     }
+@@ -407,6 +408,9 @@ export default class OllamaController {
+   }
+ 
+   async configureRemote({ request, response }: HttpContext) {
++    if (isStartosRuntime()) {
++      return response.status(409).send({ success: false, message: MANAGED_BY_STARTOS })
++    }
+     const remoteUrl: string | null = request.input('remoteUrl', null)
+ 
+     const ollamaService = await Service.query().where('service_name', SERVICE_NAMES.OLLAMA).first()
+diff --git a/admin/app/controllers/settings_controller.ts b/admin/app/controllers/settings_controller.ts
+index 9f47a0a..d8629c5 100644
+--- a/admin/app/controllers/settings_controller.ts
++++ b/admin/app/controllers/settings_controller.ts
+@@ -1,4 +1,5 @@
+ import KVStore from '#models/kv_store'
++import { isStartosRuntime, MANAGED_BY_STARTOS, remoteOllamaURL } from '#services/startos_service_backend'
+ import { BenchmarkService } from '#services/benchmark_service'
+ import { ContextWindowService } from '#services/context_window_service'
+ import { MapService } from '#services/map_service'
+@@ -74,7 +75,7 @@ export default class SettingsController {
+     const installedModels = await this.ollamaService.getModels().catch(() => [])
+     const chatSuggestionsEnabled = await KVStore.getValue('chat.suggestionsEnabled')
+     const aiAssistantCustomName = await KVStore.getValue('ai.assistantCustomName')
+-    const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++    const remoteOllamaUrl = await remoteOllamaURL()
+     const ollamaFlashAttention = await KVStore.getValue('ai.ollamaFlashAttention')
+     const autoThinking = await KVStore.getValue('ai.autoThinking')
+     const tasksModel = await KVStore.getValue('ai.tasksModel')
+@@ -174,12 +175,15 @@ export default class SettingsController {
+ 
+   async getSetting({ request, response }: HttpContext) {
+     const { key } = await getSettingSchema.validate({ key: request.qs().key });
+-    const value = await KVStore.getValue(key);
++    const value = key === 'ai.remoteOllamaUrl' ? await remoteOllamaURL() : await KVStore.getValue(key);
+     return response.status(200).send({ key, value });
+   }
+ 
+   async updateSetting({ request, response }: HttpContext) {
+     const reqData = await request.validateUsing(updateSettingSchema)
++    if (reqData.key === 'ai.remoteOllamaUrl' && isStartosRuntime()) {
++      return response.status(409).send({ success: false, message: MANAGED_BY_STARTOS })
++    }
+     const valueError = validateSettingValue(reqData.key, reqData.value)
+     if (valueError) {
+       return response.status(422).send({ success: false, message: valueError })
+diff --git a/admin/app/services/benchmark_service.ts b/admin/app/services/benchmark_service.ts
+index 76fc1c5..c8676e2 100644
+--- a/admin/app/services/benchmark_service.ts
++++ b/admin/app/services/benchmark_service.ts
+@@ -41,7 +41,7 @@ import { DockerService } from './docker_service.js'
+ import { SERVICE_NAMES } from '../../constants/service_names.js'
+ import { BROADCAST_CHANNELS } from '../../constants/broadcast.js'
+ import { BenchmarkTelemetrySampler } from './benchmark_telemetry.js'
+-import { isStartosRuntime, STARTOS_STORAGE_ROOT } from './startos_service_backend.js'
++import { isStartosRuntime, remoteOllamaURL, STARTOS_STORAGE_ROOT } from './startos_service_backend.js'
+ import Dockerode from 'dockerode'
+ 
+ const execFileAsync = promisify(execFile)
+@@ -339,7 +339,7 @@ export class BenchmarkService {
+     // AI ran on the hardware being submitted, so blocking it is a false
+     // positive — see isSelfHostedOllamaUrl for which forms qualify and why a
+     // LAN address deliberately does not.
+-    const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++    const remoteOllamaUrl = await remoteOllamaURL()
+     if (remoteOllamaUrl && isSelfHostedOllamaUrl(remoteOllamaUrl)) {
+       logger.info(
+         `[BenchmarkService] ai.remoteOllamaUrl (${remoteOllamaUrl}) points at this machine; treating the AI result as local for submission purposes`
+diff --git a/admin/app/services/docker_service.ts b/admin/app/services/docker_service.ts
+index 5317e64..99c403c 100644
+--- a/admin/app/services/docker_service.ts
++++ b/admin/app/services/docker_service.ts
+@@ -32,6 +32,7 @@ import {
+   isStartosRuntime,
+   managedByStartosDocker,
+   probeStartosServicesStatus,
++  remoteOllamaURL,
+   startosServiceURL,
+   MANAGED_BY_STARTOS,
+   STARTOS_STORAGE_ROOT,
+@@ -252,16 +253,10 @@ export class DockerService {
+       return null
+     }
+ 
+-    if (isStartosRuntime()) {
+-      if (serviceName === SERVICE_NAMES.OLLAMA) {
+-        const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
+-        if (remoteUrl) return remoteUrl
+-      }
+-      return startosServiceURL(serviceName)
+-    }
++    if (isStartosRuntime()) return startosServiceURL(serviceName)
+ 
+     if (serviceName === SERVICE_NAMES.OLLAMA) {
+-      const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++      const remoteUrl = (await remoteOllamaURL())?.trim()
+       if (remoteUrl) return remoteUrl
+     }
+ 
+diff --git a/admin/app/services/ollama_service.ts b/admin/app/services/ollama_service.ts
+index 54f8e9d..f8fa3ef 100644
+--- a/admin/app/services/ollama_service.ts
++++ b/admin/app/services/ollama_service.ts
+@@ -225,19 +225,12 @@ export class OllamaService {
+   private async _initialize() {
+     if (!this.initPromise) {
+       this.initPromise = (async () => {
+-        // Check KVStore for a custom base URL (remote Ollama, LM Studio, llama.cpp, etc.)
+-        const customUrl = (await KVStore.getValue('ai.remoteOllamaUrl')) as string | null
+-        if (customUrl && customUrl.trim()) {
+-          this.baseUrl = customUrl.trim().replace(/\/$/, '')
+-        } else {
+-          // Fall back to the local Ollama container managed by Docker
+-          const dockerService = new (await import('./docker_service.js')).DockerService()
+-          const ollamaUrl = await dockerService.getServiceURL(SERVICE_NAMES.OLLAMA)
+-          if (!ollamaUrl) {
+-            throw new Error('Ollama service is not installed or running.')
+-          }
+-          this.baseUrl = ollamaUrl.trim().replace(/\/$/, '')
++        const dockerService = new (await import('./docker_service.js')).DockerService()
++        const ollamaUrl = await dockerService.getServiceURL(SERVICE_NAMES.OLLAMA)
++        if (!ollamaUrl) {
++          throw new Error('Ollama service is not installed or running.')
+         }
++        this.baseUrl = ollamaUrl.trim().replace(/\/$/, '')
+ 
+         this.openai = new OpenAI({
+           apiKey: 'nomad', // Required by SDK; not validated by Ollama/LM Studio/llama.cpp
+diff --git a/admin/app/services/startos_service_backend.ts b/admin/app/services/startos_service_backend.ts
+index 41341c2..0548cb2 100644
+--- a/admin/app/services/startos_service_backend.ts
++++ b/admin/app/services/startos_service_backend.ts
+@@ -4,47 +4,57 @@ import { SERVICE_NAMES } from '../../constants/service_names.js'
+ export const STARTOS_RUNTIME = 'startos'
+ export const MANAGED_BY_STARTOS = 'Managed by StartOS'
+ export const STARTOS_STORAGE_ROOT = '/app/storage'
+-export const STATUS_PROBE_TIMEOUT_MS = 2000
+-
+-// Ports the StartOS subcontainers listen on. Mirrors the package's daemon ports.
+-export const STARTOS_SERVICE_PORTS: Record<string, number> = {
+-  [SERVICE_NAMES.KIWIX]: 8090,
+-  [SERVICE_NAMES.KOLIBRI_GEN2]: 8310,
+-  [SERVICE_NAMES.FLATNOTES]: 8200,
+-  [SERVICE_NAMES.CYBERCHEF]: 8100,
+-  [SERVICE_NAMES.QDRANT]: 6333,
+-}
++const STATUS_PROBE_TIMEOUT_MS = 2000
++
++const bundledApps = JSON.parse(process.env.NOMAD_BUNDLED_APPS ?? '{}') as Record<
++  string,
++  { port: number; path: string }
++>
+ 
+ export function isStartosRuntime(): boolean {
+   return process.env.NOMAD_RUNTIME === STARTOS_RUNTIME
+ }
+ 
+-export function startosServiceURL(serviceName: string): string | null {
+-  const port = STARTOS_SERVICE_PORTS[serviceName]
+-  return port ? `http://127.0.0.1:${port}` : null
++export function startosAppPath(serviceName: string): string | undefined {
++  return bundledApps[serviceName]?.path || undefined
+ }
+ 
+-// Any HTTP response means the app is up; only a connect failure or the timeout means down.
+-export async function probeStartosService(port: number): Promise<'running' | 'stopped'> {
+-  try {
+-    await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(STATUS_PROBE_TIMEOUT_MS) })
+-    return 'running'
+-  } catch {
+-    return 'stopped'
+-  }
++export async function remoteOllamaURL(): Promise<string | null> {
++  if (isStartosRuntime()) return null
++  const { default: KVStore } = await import('#models/kv_store')
++  return KVStore.getValue('ai.remoteOllamaUrl')
++}
++
++export function startosServiceURL(serviceName: string): string | null {
++  // Only the StartOS dependency supplies an Ollama endpoint on StartOS.
++  if (serviceName === SERVICE_NAMES.OLLAMA) return process.env.NOMAD_OLLAMA_URL || null
++  const port = bundledApps[serviceName]?.port
++  return port ? `http://127.0.0.1:${port}` : null
+ }
+ 
+ export async function probeStartosServicesStatus(): Promise<{ service_name: string; status: string }[]> {
+-  return Promise.all(
+-    Object.entries(STARTOS_SERVICE_PORTS).map(async ([serviceName, port]) => ({
+-      service_name: serviceName,
+-      status: await probeStartosService(port),
+-    }))
++  const statuses = await Promise.all(
++    [...Object.keys(bundledApps), SERVICE_NAMES.OLLAMA].map(async (service_name) => {
++      const origin = startosServiceURL(service_name)
++      if (!origin) return null
++      const isOllama = service_name === SERVICE_NAMES.OLLAMA
++      const path = isOllama ? '/api/tags' : startosAppPath(service_name) ?? '/'
++      let status = 'stopped'
++      try {
++        const response = await fetch(new URL(path, origin), {
++          redirect: 'manual',
++          signal: AbortSignal.timeout(STATUS_PROBE_TIMEOUT_MS),
++        })
++        if (!isOllama || response.ok) status = 'running'
++        void response.body?.cancel().catch(() => undefined)
++      } catch {}
++      // An unreachable endpoint is still installed.
++      return { service_name, status }
++    })
+   )
++  return statuses.filter((entry) => entry !== null)
+ }
+ 
+-// Stands in for the dockerode client: every call throws, so a Docker path missed by the
+-// patched methods is logged instead of hanging on a socket StartOS never creates.
+ export function managedByStartosDocker(): Docker {
+   const trap: any = new Proxy(function () {}, {
+     apply() {
+diff --git a/admin/app/services/system_service.ts b/admin/app/services/system_service.ts
+index 343c256..573fa4f 100644
+--- a/admin/app/services/system_service.ts
++++ b/admin/app/services/system_service.ts
+@@ -38,7 +38,7 @@ import { invalidateAssistantNameCache } from '../../config/inertia.js'
+ import { invalidateMinRelevanceCache } from '../utils/rag_relevance.js'
+ import { invalidateResponseStyleCache } from '../utils/response_style.js'
+ import { KiwixLibraryService } from '#services/kiwix_library_service'
+-import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
++import { isStartosRuntime, remoteOllamaURL, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
+ 
+ @inject()
+ export class SystemService {
+@@ -247,9 +247,7 @@ export class SystemService {
+     vram: number
+   }> | null> {
+     try {
+-      // If a remote Ollama URL is configured, use it directly without requiring a local container
+-      const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
+-      if (!remoteOllamaUrl && !isStartosRuntime()) {
++      if (!isStartosRuntime() && !(await remoteOllamaURL())) {
+         const containers = await this.dockerService.docker.listContainers({ all: false })
+         const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
+         if (!ollamaContainer) {
+@@ -262,7 +260,7 @@ export class SystemService {
+         }
+       }
+ 
+-      const ollamaUrl = remoteOllamaUrl || (await this.dockerService.getServiceURL(SERVICE_NAMES.OLLAMA))
++      const ollamaUrl = await this.dockerService.getServiceURL(SERVICE_NAMES.OLLAMA)
+       if (!ollamaUrl) {
+         return null
+       }
+@@ -1054,7 +1052,7 @@ export class SystemService {
+           if (!containerExists) {
+             // Exception: remote Ollama is configured without a local container — don't reset it
+             if (service.service_name === SERVICE_NAMES.OLLAMA) {
+-              const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++              const remoteUrl = await remoteOllamaURL()
+               if (remoteUrl) continue
+             }
+             logger.warn(
+diff --git a/admin/database/seeders/service_seeder.ts b/admin/database/seeders/service_seeder.ts
+index 01ac8c5..5feee11 100644
+--- a/admin/database/seeders/service_seeder.ts
++++ b/admin/database/seeders/service_seeder.ts
+@@ -8,7 +8,7 @@ import {
+   mergeContainerConfigPreservingHostPorts,
+   mergeUiLocationPreservingHostPort,
+ } from '../../app/utils/service_catalog_merge.js'
+-import { isStartosRuntime } from '../../app/services/startos_service_backend.js'
++import { isStartosRuntime, startosAppPath, startosServiceURL } from '../../app/services/startos_service_backend.js'
+ 
+ type ServiceSeedRecord = Omit<
+   ModelAttributes<Service>,
+@@ -29,17 +29,6 @@ type ServiceSeedRecord = Omit<
+   | 'auto_update_disabled_reason'
+ > & { metadata?: string | null }
+ 
+-// Apps StartOS runs as its own daemons. Under the StartOS runtime the seeder seeds only
+-// these, plus Ollama as an optional dependency, and never writes the removed catalog rows
+-// (Supply Depot, legacy Kolibri, Translate).
+-const STARTOS_BUNDLED_SERVICES = new Set([
+-  SERVICE_NAMES.KIWIX,
+-  SERVICE_NAMES.KOLIBRI_GEN2,
+-  SERVICE_NAMES.FLATNOTES,
+-  SERVICE_NAMES.CYBERCHEF,
+-  SERVICE_NAMES.QDRANT,
+-])
+-
+ export default class ServiceSeeder extends BaseSeeder {
+   // Use environment variable with fallback to production default
+   private static NOMAD_STORAGE_ABS_PATH = env.get(
+@@ -669,33 +658,28 @@ export default class ServiceSeeder extends BaseSeeder {
+     }
+   }
+ 
+-  // StartOS runs the bundled apps as its own daemons, so the catalog rows are the only thing
+-  // this seeds: the five bundled apps are installed, Ollama is an optional dependency, and the
+-  // removed catalog entries (Supply Depot, legacy Kolibri, Translate) are never written. The
+-  // catalog-sync loop runs on every boot, so it must not re-add a skipped row or flip a row
+-  // back to uninstalled.
+   private async runStartos() {
+     const existingServices = await Service.query().select([
+       'service_name',
+       'is_custom',
+       'installed',
+       'installation_status',
++      'ui_location',
+     ])
+     const existingServiceMap = new Map(existingServices.map((s) => [s.service_name, s]))
+ 
+-    const catalog = ServiceSeeder.DEFAULT_SERVICES.filter(
+-      (service) =>
+-        STARTOS_BUNDLED_SERVICES.has(service.service_name) ||
+-        service.service_name === SERVICE_NAMES.OLLAMA
+-    )
+-
+-    const newServices = catalog
+-      .filter((service) => !existingServiceMap.has(service.service_name))
+-      .map((service) => ({
++    const catalog = ServiceSeeder.DEFAULT_SERVICES.flatMap((service) => {
++      const installed = startosServiceURL(service.service_name) !== null
++      if (!installed && service.service_name !== SERVICE_NAMES.OLLAMA) return []
++      return [{
+         ...service,
+-        installed: STARTOS_BUNDLED_SERVICES.has(service.service_name),
++        ui_location: startosAppPath(service.service_name) ?? service.ui_location,
++        installed,
+         installation_status: 'idle' as const,
+-      }))
++      }]
++    })
++
++    const newServices = catalog.filter((service) => !existingServiceMap.has(service.service_name))
+ 
+     if (newServices.length > 0) {
+       await Service.createMany([...newServices])
+@@ -704,11 +688,15 @@ export default class ServiceSeeder extends BaseSeeder {
+     for (const service of catalog) {
+       const existing = existingServiceMap.get(service.service_name)
+       if (!existing || existing.is_custom) continue
+-      if (!STARTOS_BUNDLED_SERVICES.has(service.service_name)) continue
+-      if (!existing.installed || existing.installation_status !== 'idle') {
++      if (
++        existing.installed !== service.installed ||
++        existing.installation_status !== 'idle' ||
++        existing.ui_location !== service.ui_location
++      ) {
+         await Service.query().where('service_name', service.service_name).update({
+-          installed: true,
++          installed: service.installed,
+           installation_status: 'idle',
++          ui_location: service.ui_location,
+         })
+       }
+     }
+diff --git a/admin/inertia/pages/easy-setup/index.tsx b/admin/inertia/pages/easy-setup/index.tsx
+index 2f1f2d0..0a63510 100644
+--- a/admin/inertia/pages/easy-setup/index.tsx
++++ b/admin/inertia/pages/easy-setup/index.tsx
+@@ -591,8 +591,8 @@ export default function EasySetupWizard(props: {
+     )
+   }
+ 
+-  // Check if a capability exists in the system (has at least one matching service)
+   const capabilityExists = (capability: Capability) => {
++    if (managedByStartos && capability.id === 'ai') return isCapabilityInstalled(capability)
+     return capability.services.some((service) =>
+       allServices.some((s) => s.service_name === service)
+     )
+diff --git a/admin/inertia/pages/settings/models.tsx b/admin/inertia/pages/settings/models.tsx
+index f77c8b8..ad1c9e6 100644
+--- a/admin/inertia/pages/settings/models.tsx
++++ b/admin/inertia/pages/settings/models.tsx
+@@ -22,6 +22,7 @@ import { IconSearch, IconRefresh } from '@tabler/icons-react'
+ import { formatBytes } from '~/lib/util'
+ import useDebounce from '~/hooks/useDebounce'
+ import ActiveModelDownloads from '~/components/ActiveModelDownloads'
++import { useManagedByStartos } from '~/hooks/useManagedByStartos'
+ import { useSystemInfo } from '~/hooks/useSystemInfo'
+ import GpuPassthroughAlert from '~/components/GpuPassthroughAlert'
+ 
+@@ -40,6 +41,7 @@ export default function ModelsPage(props: {
+   const { openModal, closeAllModals } = useModals()
+   const { debounce } = useDebounce()
+   const { data: systemInfo } = useSystemInfo({})
++  const managedByStartos = useManagedByStartos()
+   const queryClient = useQueryClient()
+ 
+   const [chatSuggestionsEnabled, setChatSuggestionsEnabled] = useState(
+@@ -484,6 +486,8 @@ export default function ModelsPage(props: {
+             )}
+           </div>
+ 
++          {!managedByStartos && (
++            <>
+           <StyledSectionHeader title="Remote Connection" className="mt-8 mb-4" />
+           <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
+             <p className="text-sm text-text-secondary mb-4">
+@@ -528,6 +532,8 @@ export default function ModelsPage(props: {
+               )}
+             </div>
+           </div>
++            </>
++          )}
+ 
+           <ActiveModelDownloads withHeader />
+ 
+diff --git a/admin/tests/unit/startos_ollama.spec.ts b/admin/tests/unit/startos_ollama.spec.ts
+new file mode 100644
+index 0000000..81d1631
+--- /dev/null
++++ b/admin/tests/unit/startos_ollama.spec.ts
+@@ -0,0 +1,40 @@
++import * as assert from 'node:assert/strict'
++import { test } from 'node:test'
++import {
++  probeStartosServicesStatus,
++  remoteOllamaURL,
++  startosServiceURL,
++} from '../../app/services/startos_service_backend.js'
++import { SERVICE_NAMES } from '../../constants/service_names.js'
++
++test('StartOS shows an Ollama dependency through an outage and removes it when disabled', async (t) => {
++  const previous = { NOMAD_RUNTIME: process.env.NOMAD_RUNTIME, NOMAD_OLLAMA_URL: process.env.NOMAD_OLLAMA_URL }
++  t.after(() => {
++    for (const [key, value] of Object.entries(previous)) {
++      if (value === undefined) delete process.env[key]
++      else process.env[key] = value
++    }
++  })
++
++  let reachable = false
++  t.mock.method(globalThis, 'fetch', async () => {
++    if (!reachable) throw new Error('Offline')
++    return new Response(null, { status: 200 })
++  })
++  const ollamaStatus = async () =>
++    (await probeStartosServicesStatus()).find((service) => service.service_name === SERVICE_NAMES.OLLAMA)
++
++  process.env.NOMAD_RUNTIME = 'startos'
++  delete process.env.NOMAD_OLLAMA_URL
++  assert.equal(startosServiceURL(SERVICE_NAMES.OLLAMA), null)
++  assert.equal(await remoteOllamaURL(), null)
++  assert.equal(await ollamaStatus(), undefined)
++
++  process.env.NOMAD_OLLAMA_URL = 'http://127.0.0.1:11434'
++  assert.equal((await ollamaStatus())?.status, 'stopped')
++  reachable = true
++  assert.equal((await ollamaStatus())?.status, 'running')
++
++  delete process.env.NOMAD_OLLAMA_URL
++  assert.equal(await ollamaStatus(), undefined)
++})

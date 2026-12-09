@@ -1,5 +1,5 @@
 # Project NOMAD Command Center image, built from the pinned upstream submodule
-# (v1.35.2) with patches/*.patch applied on top. Stages mirror upstream/Dockerfile.
+# (v1.35.2) with patches/*.patch applied on top. Stages mirror upstream-project/Dockerfile.
 
 # 22.23.5 is the 11 Nov 2026 security release for the 22 line
 # Digest is the multi-arch index for node:22.23.5-slim, so a cached
@@ -9,7 +9,8 @@ FROM node:22.23.5-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf
 # Install bash & curl for entrypoint script compatibility, graphicsmagick for pdf2pic, and vips-dev & build-base for sharp.
 # sysbench runs the System Benchmark locally under StartOS (no Docker to run the pinned image in);
 # Debian 12 ships the same 1.0.20+ds-5 build the upstream image pins.
-RUN apt-get update && apt-get install -y \
+# Per-command sandbox override: rootless builders that can't map apt's gid 65534 fail every fetch.
+RUN apt-get -o APT::Sandbox::User=root update && apt-get -o APT::Sandbox::User=root install -y \
       bash \
       curl \
       openssl \
@@ -22,9 +23,9 @@ RUN apt-get update && apt-get install -y \
 
 # Patched source: the pinned submodule with patches/*.patch applied in numeric order
 FROM base AS patched
-RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
+RUN apt-get -o APT::Sandbox::User=root update && apt-get -o APT::Sandbox::User=root install -y git && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY upstream/ /src/
+COPY upstream-project/ /src/
 COPY patches/ /patches/
 RUN set -eux; \
     rm -f /src/.git; \

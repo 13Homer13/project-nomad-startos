@@ -1,9 +1,10 @@
+import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 
 const ollama = sdk.Dependency.optional('ollama', {
   description: i18n(
-    'Optional: local AI chat and embeddings. Install the Ollama package and Project NOMAD uses it automatically.',
+    'Optional: local AI chat and embeddings, turned on with the AI Assistant action.',
   ),
   metadata: {
     title: 'Ollama',
@@ -12,17 +13,8 @@ const ollama = sdk.Dependency.optional('ollama', {
   versionRange: '>=0.31.2:2',
   kind: 'running',
   healthChecks: ['primary'],
-  // Active while the Ollama package is installed. Ids come from
-  // ollama-startos/startos/utils.ts; keep them equal to main.ts.
   enabled: async ({ effects }) =>
-    !!(await sdk.host
-      .getBridgeAddress(effects, {
-        packageId: 'ollama',
-        hostId: 'api-multi',
-        internalPort: 11434,
-        ssl: false,
-      })
-      .const()),
+    !!(await storeJson.read((s) => s.useOllama).const(effects)),
 })
 
 export const dependencies = sdk.Dependencies.of().addDependency(ollama)
