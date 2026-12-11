@@ -1,14 +1,14 @@
 import { T } from '@start9labs/start-sdk'
-import { lstat, readdir, readFile, rm, statfs } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, readdir, readFile, rm, statfs } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
-import { contentDirs, volumeFolder } from './utils'
+import { contentDirs, kiwixLibraryFile, volumeFolder } from './utils'
 
 /** Where the content can be: this server, or a shared volume's ID. */
 export const thisServer = 'server'
 
-/** A shared volume cannot be used; the message says why. */
+/** A content storage failure to display to the user. */
 export class ContentStorageError extends Error {}
 
 const offline = (volume: string) =>
@@ -74,10 +74,78 @@ export async function withVolume<R>(
 export const contentRoot = (location: string, mountpoint: string) =>
   location === thisServer ? mountpoint : join(mountpoint, volumeFolder)
 
-// Unfinished downloads and copies, and the list Kiwix reads, which NOMAD
-// rebuilds from the ZIM files.
-const isContent = (name: string) =>
-  !/\.(tmp|copying)$/.test(name) && !name.startsWith('kiwix-library.xml')
+export function mountStorage(
+  mounts: ReturnType<typeof sdk.Mounts.of>,
+  location: string,
+  options: { subpath: string | null; mountpoint: string; readonly: boolean },
+) {
+  return location === thisServer
+    ? mounts.mountVolume({ volume: sdk.volumes.content, ...options })
+    : mounts.mountSharedVolume({ id: location, ...options })
+}
+
+type ContentStorageState =
+  | { kind: 'blocked'; message: string }
+  | { kind: 'copy'; from: string; to: string }
+  | { kind: 'serve'; location: string }
+
+/** The Command Center and Kiwix must stay down outside `serve`. */
+export async function prepareContentStorage(
+  effects: T.Effects,
+  { contentVolume, copyFrom }: {
+    contentVolume: string | null
+    copyFrom: string | null
+  },
+): Promise<ContentStorageState> {
+  const location = contentVolume ?? thisServer
+  if (!contentVolume && !copyFrom) return { kind: 'serve', location }
+
+  try {
+    const grants = await sdk.getSharedVolumes(effects).const()
+    if (copyFrom && copyFrom !== thisServer) {
+      const source = requireVolume(grants, copyFrom, 'read')
+      await withVolume(effects, source, async () => null)
+    }
+    if (contentVolume) {
+      const grant = requireVolume(grants, contentVolume, 'write')
+      await withVolume(effects, grant, async (root) => {
+        try {
+          for (const dir of contentDirs)
+            await mkdir(join(contentRoot(location, root), dir), {
+              recursive: true,
+            })
+        } catch (cause) {
+          if (!(cause instanceof Error) || !('code' in cause)) throw cause
+          console.error(cause)
+          throw new ContentStorageError(
+            i18n(
+              'Project NOMAD could not prepare its library and map folders on ${volume}. Check the available space and write access, then restart Project NOMAD.',
+              { volume: grant.name },
+            ),
+          )
+        }
+      })
+    }
+  } catch (error) {
+    if (!(error instanceof ContentStorageError)) throw error
+    return { kind: 'blocked', message: error.message }
+  }
+
+  return copyFrom
+    ? { kind: 'copy', from: copyFrom, to: location }
+    : { kind: 'serve', location }
+}
+
+const copySuffix = '.copying'
+
+const isContent = (path: string) => {
+  const name = basename(path)
+  return (
+    !name.endsWith('.tmp') &&
+    !name.endsWith(copySuffix) &&
+    !name.startsWith(kiwixLibraryFile)
+  )
+}
 
 const ifPresent = async <R>(read: Promise<R>): Promise<R | null> =>
   read.catch((e) => {
@@ -85,74 +153,105 @@ const ifPresent = async <R>(read: Promise<R>): Promise<R | null> =>
     throw e
   })
 
-/** Every regular file under a content root's zim and maps, with its size. */
-export async function listFiles(root: string) {
-  const files = new Map<string, { size: number; allocated: number }>()
+type FileSize = { size: number; allocated: number }
+
+async function scanContent(root: string) {
+  const entries = new Map<string, FileSize | null>()
   const walk = async (path: string): Promise<void> => {
-    const entries = await ifPresent(
-      readdir(join(root, path), { withFileTypes: true }),
+    const info = await ifPresent(lstat(join(root, path)))
+    if (!info) return
+    entries.set(
+      path,
+      info.isFile() ? { size: info.size, allocated: info.blocks * 512 } : null,
     )
-    for (const entry of entries ?? []) {
-      const child = join(path, entry.name)
-      if (entry.isDirectory()) await walk(child)
-      else if (entry.isFile()) {
-        const info = await ifPresent(lstat(join(root, child)))
-        if (info)
-          files.set(child, { size: info.size, allocated: info.blocks * 512 })
+    if (info.isDirectory()) {
+      for (const name of (await ifPresent(readdir(join(root, path)))) ?? []) {
+        await walk(join(path, name))
       }
     }
   }
   for (const dir of contentDirs) await walk(dir)
-  return files
+  return entries
 }
 
-/** The files a move to another location takes along. */
-export const listContent = async (root: string) =>
-  new Map(
-    [...(await listFiles(root))].filter(([path]) =>
-      isContent(path.slice(path.lastIndexOf('/') + 1)),
-    ),
-  )
-
-/** How far a copy is, and whether the rest fits. */
-export async function copyProgress(from: string, to: string) {
-  const [source, target] = await Promise.all([listContent(from), listFiles(to)])
+/** Matches completed regular files by relative path and size, not checksum. */
+export async function compareContent(from: string, to: string) {
+  const [source, target] = await Promise.all([
+    scanContent(from),
+    scanContent(to),
+  ])
+  let allocatedBytes = 0
   let totalBytes = 0
-  let bytes = 0
-  for (const [path, { size }] of source) {
-    totalBytes += size
-    if (target.has(path)) bytes += size
-    else bytes += Math.min(size, target.get(`${path}.copying`)?.size ?? 0)
+  const pending: {
+    path: string
+    size: number
+    occupied: boolean
+    partial: FileSize | null
+  }[] = []
+  for (const [path, file] of source) {
+    if (!file) continue
+    allocatedBytes += file.allocated
+    if (!isContent(path)) continue
+    totalBytes += file.size
+    if (target.get(path)?.size === file.size) continue
+    pending.push({
+      path,
+      size: file.size,
+      occupied: target.has(path),
+      partial: target.get(`${path}${copySuffix}`) ?? null,
+    })
+  }
+  return { allocatedBytes, totalBytes, pending }
+}
+
+export async function planCopy(from: string, to: string) {
+  const { pending, totalBytes } = await compareContent(from, to)
+  let bytes = totalBytes
+  let netBytes = 0
+  let neededBytes = 0
+  for (const { path, size, occupied, partial } of pending) {
+    if (occupied) {
+      throw new ContentStorageError(
+        i18n(
+          'The destination already has a different entry at ${path}. Move it out of the way or choose another location, then try the copy again.',
+          { path },
+        ),
+      )
+    }
+    bytes -= size - Math.min(size, partial?.size ?? 0)
+    netBytes += size - (partial?.allocated ?? 0)
+    neededBytes = Math.max(neededBytes, netBytes)
   }
   const { bavail, bsize } = await statfs(to)
-  return {
-    bytes,
-    totalBytes,
-    freeBytes: bavail * bsize,
-    fits: totalBytes - bytes <= bavail * bsize,
+  const freeBytes = bavail * bsize
+  if (neededBytes > freeBytes) {
+    throw new ContentStorageError(
+      i18n(
+        'Not enough space to copy the library and maps: ${needed} GB still to copy, ${free} GB free. Free some space and restart Project NOMAD, or run "Content Storage" to choose another place.',
+        { needed: formatGB(neededBytes), free: formatGB(freeBytes) },
+      ),
+    )
   }
+  return { pending, bytes, totalBytes }
 }
 
-/**
- * Copies from $1 to $2. A file gets its name only once it is whole, so a copy
- * cut short carries on at the next start. Existing files are never replaced.
- */
-export const copyScript = `set -euo pipefail
-mkdir -p "$2/zim" "$2/maps"
+/** Copies the listed files from $1 to $2, publishing only whole files. */
+export const copyScript = `set -eu
 cd "$1"
-for dir in ${contentDirs.join(' ')}; do
-  [ -d "$dir" ] || continue
-  find "$dir" -type f ! -name '*.tmp' ! -name '*.copying' ! -name 'kiwix-library.xml*' -print0 |
-    while IFS= read -r -d '' file; do
-      [ -e "$2/$file" ] && continue
-      mkdir -p "$2/$(dirname "$file")"
-      case "$file" in *.zim | *.pmtiles) echo "Copying $file" ;; esac
-      cp -- "$file" "$2/$file.copying"
-      sync -- "$2/$file.copying"
-      mv -- "$2/$file.copying" "$2/$file"
-    done
-done
-rm -f -- "$2/zim/kiwix-library.xml"`
+while IFS= read -r -d '' file; do
+  target="$2/$file"
+  partial="$target${copySuffix}"
+  mkdir -p -- "$(dirname "$target")"
+  case "$file" in *.zim | *.pmtiles) echo "Copying $file" ;; esac
+  cp --remove-destination -- "$file" "$partial"
+  sync -- "$partial"
+  mv -nT -- "$partial" "$target"
+  if [ -e "$partial" ]; then
+    printf 'The destination already has an entry at %s\\n' "$file" >&2
+    exit 1
+  fi
+done < "$3"
+rm -f -- "$2/zim/${kiwixLibraryFile}"`
 
 /** The content root when the content is on this server. */
 export const serverContent = sdk.volumes.content.subpath('')

@@ -43,7 +43,9 @@ The library and maps can live on a shared volume, such as an attached drive, ins
 
 1. In StartOS, open **System → Shared Volumes**, add the drive, and give Project NOMAD **read/write** access to it.
 2. Run **Content Storage**, choose the volume, and leave **Copy my files there** on. The Command Center and library come back when the copy is done; the service page shows how far it is.
-3. Check that your library and maps are there, then run **Delete Old Content** to free the space on the server.
+3. Check that your library and maps are there, then run **Delete Old Content** to free the space on the server. It leaves the originals in place if a file is missing or its size differs.
+
+If cleanup is blocked, put the missing files back on the volume or switch to **This server** without copying and repeat the move.
 
 A network share works but may be slow. If the drive is disconnected, the Command Center and library stop and the **Content Storage** check says why; your notes and courses keep working. Don't use the same shared volume for Project NOMAD on two servers.
 

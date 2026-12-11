@@ -90,9 +90,11 @@ const dict = {
   'Files to delete': 67,
   'Library and maps on this server · ${size} GB': 68,
   'There is no library or map content on this server.': 69,
-  'Files on this server that the shared volume does not have: ${count}. They will be lost.': 70,
+  'The shared volume lacks matching copies of ${count} files. Copy them before deleting the originals.': 70,
   'Old Content Deleted': 71,
   'Freed ${size} GB on this server.': 72,
+  'Project NOMAD could not prepare its library and map folders on ${volume}. Check the available space and write access, then restart Project NOMAD.': 73,
+  'The destination already has a different entry at ${path}. Move it out of the way or choose another location, then try the copy again.': 74,
 } as const
 
 /**

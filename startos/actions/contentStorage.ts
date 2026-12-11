@@ -78,12 +78,16 @@ export const contentStorage = sdk.Action.withInput(
         )
       }
     }
-    const store = await storeJson.read().once()
-    // While a copy is unfinished, the complete files are where it copies from.
-    const complete = store?.copyFrom ?? store?.contentVolume ?? thisServer
-    await storeJson.merge(effects, {
-      contentVolume: input.location === thisServer ? null : input.location,
-      copyFrom: input.copy && complete !== input.location ? complete : null,
+    await storeJson.update(effects, (store) => {
+      if (!store)
+        throw new Error(i18n('Missing generated secrets; restart the service.'))
+      // While a copy is unfinished, the complete files are where it copies from.
+      const complete = store.copyFrom ?? store.contentVolume ?? thisServer
+      return {
+        ...store,
+        contentVolume: input.location === thisServer ? null : input.location,
+        copyFrom: input.copy && complete !== input.location ? complete : null,
+      }
     })
     return null
   },

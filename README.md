@@ -117,9 +117,9 @@ The easy-setup wizard is available from the Command Center and is the intended p
 
 **AI Assistant** — a toggle, **Use Ollama**, stored as `useOllama` in `store.json` (default off). Turning it on enables the Ollama dependency, so StartOS shows Ollama as a dependency to install and keep running (an unmet one is flagged, not enforced: NOMAD still starts, with the AI pages unavailable); saving restarts NOMAD. Turning it off drops the dependency and `NOMAD_OLLAMA_URL`.
 
-**Content Storage** (`content-storage`) — chooses where ZIM libraries and maps live: this server (`content`) or a shared volume granted read/write. With **Copy my files there** on, the next start copies them before the Command Center and library start; notes, courses and data tools keep running meanwhile. The copy skips unfinished downloads, never replaces content already there, and carries on after a restart. To stop one, run the action again with the copy off. With the copy off, NOMAD shows only what the new location holds, and drops the missing files from its list of installed content. To add ZIM files by hand, put them in `project-nomad/zim/` and rescan the library in NOMAD.
+**Content Storage** (`content-storage`) — chooses where ZIM libraries and maps live: this server (`content`) or a shared volume granted read/write. With **Copy my files there** on, the next start copies them before the Command Center and library start; notes, courses and data tools keep running meanwhile. The copy skips unfinished downloads, reuses existing files with the same relative path and size, and stops at a conflicting destination entry without replacing it. After a restart it skips completed files and retries the unfinished file. To stop one, run the action again with the copy off. With the copy off, NOMAD shows only what the new location holds, and drops the missing files from its list of installed content. To add ZIM files by hand, put them in `project-nomad/zim/` and rescan the library in NOMAD.
 
-**Delete Old Content** (`delete-old-content`) — frees the server's own copy while a shared volume is in use and no copy is pending. It deletes everything in `content`'s `zim/` and `maps/`, unfinished downloads included, and warns how many files the volume lacks. It fails while the volume is unusable.
+**Delete Old Content** (`delete-old-content`) — frees the server's own copy while a shared volume is in use and no copy is pending. It checks that each completed file has a regular file of the same relative path and size on the volume before deleting the server's `zim/` and `maps/` contents, unfinished downloads included. If the volume is unusable or the check fails, it deletes nothing.
 
 ## Tasks
 
@@ -140,7 +140,7 @@ Each daemon has one check. A failure means that daemon is not answering, not tha
 | `nomad`  | `GET /api/health` through the proxy       | Five-minute grace period while the first-start migrations run |
 | apps     | each app's own path, on its loopback port | Any HTTP response passes; the four app tiles depend on this   |
 
-**Content Storage** (`content-storage`) appears only while a copy runs, or as a failure when the chosen shared volume is no longer granted, granted read-only, or unavailable, or when a copy does not fit. In all of these the Command Center and the library are not started, so nothing is downloaded to the server instead.
+**Content Storage** (`content-storage`) appears while a copy runs or reports why it cannot proceed, such as a conflicting file or insufficient space. It also reports a chosen shared volume that is no longer granted, is read-only, is unavailable, or cannot create the content folders. In all of these the Command Center and the library are not started, so nothing is downloaded to the server instead.
 
 If `nomad` fails after the grace period while the apps are green, check the proxy's log first, then the entrypoint's migration or seed lines. If an app fails, its own log gives the cause.
 

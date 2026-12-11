@@ -1,11 +1,10 @@
 import type { T } from '@start9labs/start-sdk'
 import {
+  compareContent,
   contentRoot,
   ContentStorageError,
   deleteServerContent,
   formatGB,
-  listContent,
-  listFiles,
   requireVolume,
   serverContent,
   withVolume,
@@ -21,7 +20,12 @@ const unavailable = () =>
     'Available once the library and maps are on a shared volume and any copy has finished.',
   )
 
-/** The content on this server, and how much of it the volume does not have. */
+const missingCopies = (count: number) =>
+  i18n(
+    'The shared volume lacks matching copies of ${count} files. Copy them before deleting the originals.',
+    { count },
+  )
+
 const oldContent = async (effects: T.Effects) => {
   const store = await storeJson.read().once()
   if (!store?.contentVolume || store.copyFrom)
@@ -33,14 +37,11 @@ const oldContent = async (effects: T.Effects) => {
     'write',
   )
   return withVolume(effects, grant, async (root) => {
-    const onVolume = await listContent(contentRoot(id, root))
-    let bytes = 0
-    for (const { allocated } of (await listFiles(serverContent)).values())
-      bytes += allocated
-    const missing = [...(await listContent(serverContent))].filter(
-      ([path, { size }]) => onVolume.get(path)?.size !== size,
-    ).length
-    return { bytes, missing }
+    const { allocatedBytes, pending } = await compareContent(
+      serverContent,
+      contentRoot(id, root),
+    )
+    return { bytes: allocatedBytes, missing: pending.length }
   })
 }
 
@@ -48,7 +49,7 @@ const inputSpec = InputSpec.of({
   files: Value.dynamicMultiselect(async ({ effects }) => {
     const { bytes, missing } = await oldContent(effects)
     const values: Record<string, string> = {}
-    if (bytes > 0)
+    if (bytes > 0 && !missing)
       values.all = i18n('Library and maps on this server · ${size} GB', {
         size: formatGB(bytes),
       })
@@ -58,13 +59,7 @@ const inputSpec = InputSpec.of({
         bytes > 0
           ? null
           : i18n('There is no library or map content on this server.'),
-      warning:
-        missing > 0
-          ? i18n(
-              'Files on this server that the shared volume does not have: ${count}. They will be lost.',
-              { count: missing },
-            )
-          : null,
+      warning: missing > 0 ? missingCopies(missing) : null,
       default: [],
       values,
       minLength: 1,
@@ -97,8 +92,9 @@ export const deleteOldContent = sdk.Action.withInput(
 
   async ({ effects, input }) => {
     if (!input.files.includes('all')) return null
-    // Throws unless the volume in use is there.
-    const { bytes } = await oldContent(effects)
+    // The shared volume can change while confirmation is open.
+    const { bytes, missing } = await oldContent(effects)
+    if (missing > 0) throw new ContentStorageError(missingCopies(missing))
     await deleteServerContent()
     return {
       version: '1' as const,
