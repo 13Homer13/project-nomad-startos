@@ -15,7 +15,7 @@ never edited or forked.
 | Patch | Drop it when |
 | ----- | ------------ |
 | 0001 | Never: the Docker-free backend is the whole point of the StartOS runtime. |
-| 0002 | Upstream can skip its boot-time Docker fixers and seed a fixed app list without Docker. |
+| 0002 | Upstream can skip its boot-time Docker fixers and seed a fixed app list without Docker, while still rebuilding a missing Kiwix library XML. |
 | 0003 | Upstream makes the Supply Depot, Dozzle and self-update jobs optional. |
 | 0004 | Upstream can read disk info and run the benchmark without Docker. |
 | 0008 | Under `NOMAD_RUNTIME=startos`: `version_check_provider` resolves the logger from the container, and `install/entrypoint.sh` tolerates only a late ioredis "Connection is closed" after `db:seed`. |

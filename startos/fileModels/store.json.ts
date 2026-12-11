@@ -7,6 +7,10 @@ const shape = z.looseObject({
   mysqlPassword: z.string().optional().catch(undefined),
   uiPassword: z.string().optional().catch(undefined),
   useOllama: z.boolean().catch(false),
+  // The shared volume that holds the library and maps; null keeps them on content.
+  contentVolume: z.string().nullable().catch(null),
+  // The location still to copy them from: 'server' or a shared volume.
+  copyFrom: z.string().nullable().catch(null),
 })
 
 export const storeJson = FileHelper.json(

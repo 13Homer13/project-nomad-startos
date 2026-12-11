@@ -13,6 +13,7 @@ export const manifest = setupManifest({
   donationUrl: null,
   description: { short, long },
   volumes: ['main', 'content', 'db', 'startos'],
+  sharedVolumes: true,
   images: {
     nomad: {
       source: { dockerBuild: { buildArgs: { VERSION: '1.35.2' } } },
