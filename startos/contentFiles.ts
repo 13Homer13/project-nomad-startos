@@ -1,6 +1,7 @@
 import { T } from '@start9labs/start-sdk'
+import type { Stats } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, rm, statfs } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
 import { contentDirs, kiwixLibraryFile, volumeFolder } from './utils'
@@ -156,17 +157,12 @@ const ifPresent = async <R>(read: Promise<R>): Promise<R | null> =>
     throw e
   })
 
-type FileSize = { size: number; allocated: number }
-
 async function scanContent(root: string) {
-  const entries = new Map<string, FileSize | null>()
+  const entries = new Map<string, Stats>()
   const walk = async (path: string): Promise<void> => {
     const info = await ifPresent(lstat(join(root, path)))
     if (!info) return
-    entries.set(
-      path,
-      info.isFile() ? { size: info.size, allocated: info.blocks * 512 } : null,
-    )
+    entries.set(path, info)
     if (info.isDirectory()) {
       for (const name of (await ifPresent(readdir(join(root, path)))) ?? []) {
         await walk(join(path, name))
@@ -175,6 +171,17 @@ async function scanContent(root: string) {
   }
   for (const dir of contentDirs) await walk(dir)
   return entries
+}
+
+function destinationConflict(
+  target: ReadonlyMap<string, Stats>,
+  path: string,
+) {
+  if (target.has(path)) return path
+  for (let parent = dirname(path); parent !== '.'; parent = dirname(parent)) {
+    if (target.get(parent)?.isDirectory() === false) return parent
+  }
+  return null
 }
 
 /** Matches completed regular files by relative path and size, not checksum. */
@@ -188,20 +195,25 @@ export async function compareContent(from: string, to: string) {
   const pending: {
     path: string
     size: number
-    occupied: boolean
-    partial: FileSize | null
+    conflict: string | null
+    partial: Stats | undefined
   }[] = []
   for (const [path, file] of source) {
-    if (!file) continue
-    allocatedBytes += file.allocated
+    if (!file.isFile()) continue
+    allocatedBytes += file.blocks * 512
     if (!isContent(path)) continue
     totalBytes += file.size
-    if (target.get(path)?.size === file.size) continue
+    const existing = target.get(path)
+    if (existing?.isFile() && existing.size === file.size) continue
+    const partialPath = `${path}${copySuffix}`
+    const partial = target.get(partialPath)
     pending.push({
       path,
       size: file.size,
-      occupied: target.has(path),
-      partial: target.get(`${path}${copySuffix}`) ?? null,
+      conflict:
+        destinationConflict(target, path) ??
+        (partial?.isFile() === false ? partialPath : null),
+      partial,
     })
   }
   return { allocatedBytes, totalBytes, pending }
@@ -212,17 +224,17 @@ export async function planCopy(from: string, to: string) {
   let bytes = totalBytes
   let netBytes = 0
   let neededBytes = 0
-  for (const { path, size, occupied, partial } of pending) {
-    if (occupied) {
+  for (const { size, conflict, partial } of pending) {
+    if (conflict) {
       throw new ContentStorageError(
         i18n(
           'The destination already has a different entry at ${path}. Move it out of the way or choose another location, then try the copy again.',
-          { path },
+          { path: conflict },
         ),
       )
     }
     bytes -= size - Math.min(size, partial?.size ?? 0)
-    netBytes += size - (partial?.allocated ?? 0)
+    netBytes += size - (partial?.blocks ?? 0) * 512
     neededBytes = Math.max(neededBytes, netBytes)
   }
   const { bavail, bsize } = await statfs(to)
@@ -238,15 +250,14 @@ export async function planCopy(from: string, to: string) {
   return { pending, bytes, totalBytes }
 }
 
-/** Copies the listed files from $1 to $2, publishing only whole files. */
+/** Publishes only whole files. An empty list does not require a source folder. */
 export const copyScript = `set -eu
-cd "$1"
 while IFS= read -r -d '' file; do
   target="$2/$file"
   partial="$target${copySuffix}"
   mkdir -p -- "$(dirname "$target")"
   case "$file" in *.zim | *.pmtiles) echo "Copying $file" ;; esac
-  cp --remove-destination -- "$file" "$partial"
+  cp --no-target-directory --remove-destination -- "$1/$file" "$partial"
   sync -- "$partial"
   mv -nT -- "$partial" "$target"
   if [ -e "$partial" ]; then
