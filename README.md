@@ -36,14 +36,14 @@ The Command Center image is built from the pinned upstream submodule by the root
 
 The patches, each applied in numeric order:
 
-| Patch                                     | Purpose                                                                                |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- |
-| `0001-startos-service-backend.patch`      | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`          |
-| `0002-startos-providers-seeder.patch`     | Skip boot-time Docker fixers; seed only the bundled apps and Ollama                    |
-| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI                       |
-| `0004-startos-disk-gpu-benchmark.patch`   | Write disk info and run the benchmark locally; GPU is the Ollama package's job         |
-| `0008-startos-boot-races.patch`           | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`         |
-| `0010-startos-app-endpoints.patch`        | Use the package's app routes and probe the Ollama dependency without a remote fallback |
+| Patch                                     | Purpose                                                                                                   |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `0001-startos-service-backend.patch`      | Docker-free service backend: fixed ports, HTTP status probing, no `dockerode`                             |
+| `0002-startos-providers-seeder.patch`     | Skip boot-time Docker fixers; seed only the bundled apps and Ollama; rebuild a missing Kiwix library list |
+| `0003-startos-remove-depot-updates.patch` | Remove the Supply Depot, Dozzle, and the self-update jobs and UI                                          |
+| `0004-startos-disk-gpu-benchmark.patch`   | Write disk info and run the benchmark locally; GPU is the Ollama package's job                            |
+| `0008-startos-boot-races.patch`           | Resolve the logger at boot; tolerate only a late ioredis close after `db:seed`                            |
+| `0010-startos-app-endpoints.patch`        | Use the package's app routes and probe the Ollama dependency without a remote fallback                    |
 
 Every app listens on `127.0.0.1` only. The `proxy` daemon is the only one that listens on the container's bridge address.
 
@@ -72,9 +72,11 @@ Four volumes. The `content` volume is the only one not backed up.
 | `db`      | `/var/lib/mysql` (MySQL)                                 | The database                                                            |
 | `startos` | `/etc/nginx/auth` (proxy, read-only; `nginx/` only)      | `store.json` with the generated secrets, and `nginx/htpasswd`           |
 
+**Shared volume.** The manifest declares `sharedVolumes: true`. When **Content Storage** names a volume, its `project-nomad/zim/` and `project-nomad/maps/` folders replace `content` at the mount points above, so new downloads land there. Everything else stays where it was. Grants are read only while a volume is in use; from then on, any change to a volume granted to NOMAD restarts it. One folder must not serve two NOMAD installs: both write the same Kiwix library list, and a content update on one deletes files the other uses.
+
 ## File Models
 
-`store.json` on the `startos` volume is the only model. It holds `appKey`, `mysqlRootPassword`, `mysqlPassword`, `uiPassword`, and `useOllama`.
+`store.json` on the `startos` volume is the only model. It holds `appKey`, `mysqlRootPassword`, `mysqlPassword`, `uiPassword`, `useOllama`, `contentVolume` (the shared volume in use, or `null` for `content`) and `copyFrom` (the location a copy is still reading from: `server`, a shared volume, or `null`).
 
 `nginx/htpasswd` on the same volume has no model. Init rewrites it from `uiPassword` whenever that changes, and the proxy re-reads it on every request, so a rotation reaches the proxy without a restart. A hand edit lasts only until the next init. It is empty while no password is set, which closes the gated listeners to clients off loopback.
 
@@ -115,6 +117,10 @@ The easy-setup wizard is available from the Command Center and is the intended p
 
 **AI Assistant** — a toggle, **Use Ollama**, stored as `useOllama` in `store.json` (default off). Turning it on enables the Ollama dependency, so StartOS shows Ollama as a dependency to install and keep running (an unmet one is flagged, not enforced: NOMAD still starts, with the AI pages unavailable); saving restarts NOMAD. Turning it off drops the dependency and `NOMAD_OLLAMA_URL`.
 
+**Content Storage** (`content-storage`) — chooses where ZIM libraries and maps live: this server (`content`) or a shared volume granted read/write. With **Copy my files there** on, the next start copies them before the Command Center and library start; notes, courses and data tools keep running meanwhile. The copy skips unfinished downloads, reuses existing files with the same relative path and size, and stops at a conflicting destination entry without replacing it. After a restart it skips completed files and retries the unfinished file. To stop one, run the action again with the copy off. With the copy off, NOMAD shows only what the new location holds, and drops the missing files from its list of installed content. To add ZIM files by hand, put them in `project-nomad/zim/` and rescan the library in NOMAD.
+
+**Delete Old Content** (`delete-old-content`) — frees the server's own copy while a shared volume is in use and no copy is pending. It checks that each completed file has a regular file of the same relative path and size on the volume before deleting the server's `zim/` and `maps/` contents, unfinished downloads included. If the volume is unusable or the check fails, it deletes nothing.
+
 ## Tasks
 
 One task is created, the critical Set Web UI Password task, raised whenever `uiPassword` is empty. Running the action clears it. It returns if the password is cleared again.
@@ -134,11 +140,15 @@ Each daemon has one check. A failure means that daemon is not answering, not tha
 | `nomad`  | `GET /api/health` through the proxy       | Five-minute grace period while the first-start migrations run |
 | apps     | each app's own path, on its loopback port | Any HTTP response passes; the four app tiles depend on this   |
 
+**Content Storage** (`content-storage`) appears while a copy runs or reports why it cannot proceed, such as a conflicting file or insufficient space. It also reports a chosen shared volume that is no longer granted, is read-only, is unavailable, or cannot create the content folders. In all of these the Command Center and the library are not started, so nothing is downloaded to the server instead.
+
 If `nomad` fails after the grace period while the apps are green, check the proxy's log first, then the entrypoint's migration or seed lines. If an app fails, its own log gives the cause.
 
 ## Backups and Restore
 
 The `main`, `db` and `startos` volumes are copied wholesale with the service stopped. MySQL's data directory is copied rather than dumped — InnoDB recovers from the copy as it would after a power loss — so the database, its accounts and the generated secrets that match them come back together, along with settings, notes, Kolibri progress, knowledge-base uploads and embeddings.
+
+Content on a shared volume is not in the backup either. A restored shared volume has a new ID, so NOMAD waits with the **Content Storage** failure until a location is chosen.
 
 The `content` volume is deliberately excluded — it is large and re-downloadable from the Command Center. A restored instance therefore starts with an empty library and maps until content is downloaded again, while the catalog, notes and AI knowledge base are intact. Ollama is not part of the backup; install it before or after a restore, and its models are re-downloaded through its own package.
 
@@ -173,6 +183,7 @@ subcontainers:
   - kolibri-sub
   - flatnotes-sub
   - cyberchef-sub
+  - copy-sub # only while copying content
 volumes:
   main: /app/storage # plus content subpaths in nomad-sub
   content: /app/storage/zim, /app/storage/maps, /data
@@ -198,6 +209,8 @@ interfaces:
 actions:
   - set-password
   - ai-assistant
+  - content-storage
+  - delete-old-content # only while a shared volume is in use
 tasks:
   - { action: set-password, severity: critical }
 health_checks:
@@ -209,4 +222,5 @@ health_checks:
   - kolibri
   - flatnotes
   - cyberchef
+  - content-storage # only while copying, or when the shared volume is unusable
 ```

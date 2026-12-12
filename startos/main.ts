@@ -1,3 +1,14 @@
+import { join } from 'node:path'
+import {
+  contentRoot,
+  ContentStorageError,
+  copyScript,
+  formatGB,
+  mountStorage,
+  planCopy,
+  prepareContentStorage,
+  thisServer,
+} from './contentFiles'
 import { i18n } from './i18n'
 import { storeJson } from './fileModels/store.json'
 import { sdk } from './sdk'
@@ -5,11 +16,13 @@ import {
   appUrl,
   bundledApps,
   commandCenterPort,
+  contentDirs,
   cyberchef,
   cyberchefConfig,
   flatnotes,
   kiwix,
   kiwixInterfaceId,
+  kiwixLibraryFile,
   kolibri,
   kolibriZipPort,
   proxyConfig,
@@ -27,6 +40,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
       appKey: s.appKey,
       mysqlRootPassword: s.mysqlRootPassword,
       mysqlPassword: s.mysqlPassword,
+      contentVolume: s.contentVolume,
+      copyFrom: s.copyFrom,
     }))
     .const(effects)
   if (!store?.appKey || !store.mysqlRootPassword || !store.mysqlPassword) {
@@ -58,6 +73,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
         .const()
     : null
 
+  const storage = await prepareContentStorage(effects, store)
+
   const mysqlSub = sdk.SubContainer.of(
     effects,
     { imageId: 'mysql' },
@@ -87,43 +104,6 @@ export const main = sdk.setupMain(async ({ effects }) => {
       readonly: false,
     }),
     'qdrant-sub',
-  )
-
-  const nomadSub = sdk.SubContainer.of(
-    effects,
-    { imageId: 'nomad' },
-    sdk.Mounts.of()
-      .mountVolume({
-        volume: sdk.volumes.main,
-        subpath: null,
-        mountpoint: '/app/storage',
-        readonly: false,
-      })
-      .mountVolume({
-        volume: sdk.volumes.content,
-        subpath: 'zim',
-        mountpoint: '/app/storage/zim',
-        readonly: false,
-      })
-      .mountVolume({
-        volume: sdk.volumes.content,
-        subpath: 'maps',
-        mountpoint: '/app/storage/maps',
-        readonly: false,
-      }),
-    'nomad-sub',
-  )
-
-  const kiwixSub = sdk.SubContainer.of(
-    effects,
-    { imageId: 'kiwix' },
-    sdk.Mounts.of().mountVolume({
-      volume: sdk.volumes.content,
-      subpath: 'zim',
-      mountpoint: '/data',
-      readonly: false,
-    }),
-    'kiwix-sub',
   )
 
   const kolibriSub = sdk.SubContainer.of(
@@ -175,7 +155,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     proxyConfig(containerIp, libraryUrls),
   )
 
-  return sdk.Daemons.of(effects)
+  const daemons = sdk.Daemons.of(effects)
     .addDaemon('proxy', {
       subcontainer: proxySub,
       exec: {
@@ -280,13 +260,220 @@ export const main = sdk.setupMain(async ({ effects }) => {
       },
       requires: [],
     })
+    .addDaemon('kolibri', {
+      subcontainer: kolibriSub,
+      exec: {
+        command: sdk.useEntrypoint(),
+        env: {
+          KOLIBRI_LISTEN_ADDRESS: '127.0.0.1',
+          KOLIBRI_HTTP_PORT: String(kolibri.port),
+          KOLIBRI_URL_PATH_PREFIX: kolibri.path,
+          KOLIBRI_ZIP_CONTENT_PORT: String(kolibriZipPort),
+        },
+      },
+      ready: {
+        display: i18n('Education Platform'),
+        fn: () =>
+          sdk.healthCheck.checkWebUrl(effects, appUrl(kolibri), {
+            timeout: 10_000,
+            errorMessage: i18n('The education platform is not ready'),
+            successMessage: i18n('The education platform is ready'),
+          }),
+      },
+      requires: [],
+    })
+    .addDaemon('flatnotes', {
+      subcontainer: flatnotesSub,
+      exec: {
+        command: sdk.useEntrypoint(),
+        env: {
+          FLATNOTES_HOST: '127.0.0.1',
+          FLATNOTES_PORT: String(flatnotes.port),
+          FLATNOTES_PATH_PREFIX: flatnotes.path.slice(0, -1),
+          FLATNOTES_AUTH_TYPE: 'none',
+        },
+      },
+      ready: {
+        display: i18n('Notes'),
+        fn: () =>
+          sdk.healthCheck.checkWebUrl(effects, appUrl(flatnotes), {
+            timeout: 10_000,
+            errorMessage: i18n('Notes is not ready'),
+            successMessage: i18n('Notes is ready'),
+          }),
+      },
+      requires: [],
+    })
+    .addDaemon('cyberchef', {
+      subcontainer: cyberchefSub,
+      exec: {
+        command: sdk.useEntrypoint(),
+      },
+      ready: {
+        display: i18n('Data Tools'),
+        fn: () =>
+          sdk.healthCheck.checkWebUrl(effects, appUrl(cyberchef), {
+            timeout: 10_000,
+            errorMessage: i18n('Data tools are not ready'),
+            successMessage: i18n('Data tools are ready'),
+          }),
+      },
+      requires: [],
+    })
+
+  if (storage.kind === 'blocked') {
+    return daemons.addHealthCheck('content-storage', {
+      ready: {
+        display: i18n('Content Storage'),
+        gracePeriod: 0,
+        trigger: sdk.trigger.onceTrigger,
+        fn: () => ({ result: 'failure', message: storage.message }),
+      },
+      requires: [],
+    })
+  }
+
+  if (storage.kind === 'copy') {
+    const fromMount = '/mnt/from'
+    const toMount = '/mnt/to'
+    const from = contentRoot(storage.from, fromMount)
+    const to = contentRoot(storage.to, toMount)
+    const source = mountStorage(sdk.Mounts.of(), storage.from, {
+      subpath: null,
+      mountpoint: fromMount,
+      readonly: true,
+    })
+    const copySub = sdk.SubContainer.of(
+      effects,
+      { imageId: 'nomad' },
+      mountStorage(source, storage.to, {
+        subpath: null,
+        mountpoint: toMount,
+        readonly: false,
+      }),
+      'copy-sub',
+    )
+    const readPlan = async () =>
+      planCopy(await copySub.subpath(from), await copySub.subpath(to))
+
+    return daemons
+      .addHealthCheck('content-storage', {
+        ready: {
+          display: i18n('Content Storage'),
+          trigger: sdk.trigger.statusTrigger(30_000, { starting: 5_000 }),
+          fn: async () => {
+            try {
+              const { bytes, totalBytes } = await readPlan()
+              return {
+                result: 'loading',
+                message: i18n(
+                  'Copying the library and maps: ${done} of ${total} GB',
+                  { done: formatGB(bytes), total: formatGB(totalBytes) },
+                ),
+              }
+            } catch (error) {
+              if (!(error instanceof ContentStorageError)) throw error
+              return { result: 'failure', message: error.message }
+            }
+          },
+        },
+        requires: [],
+      })
+      .addOneshot('copy-content', {
+        subcontainer: copySub,
+        exec: {
+          fn: async (sub, abort) => {
+            const { pending } = await readPlan()
+            abort.throwIfAborted()
+            const list = '/tmp/project-nomad-copy-files'
+            await sub.writeFile(
+              list,
+              pending.map(({ path }) => `${path}\0`).join(''),
+            )
+            return {
+              command: [
+                'bash',
+                '-c',
+                copyScript,
+                'copy-content',
+                from,
+                to,
+                list,
+              ],
+            }
+          },
+        },
+        requires: [],
+      })
+      .addOneshot('copy-done', {
+        subcontainer: null,
+        exec: {
+          fn: async () => {
+            await storeJson.update(
+              effects,
+              (current) =>
+                current?.copyFrom === storage.from &&
+                (current.contentVolume ?? thisServer) === storage.to
+                  ? { ...current, copyFrom: null }
+                  : null,
+              { allowWriteAfterConst: true },
+            )
+            return null
+          },
+        },
+        requires: ['copy-content'],
+      })
+  }
+
+  const { location } = storage
+  const mountContentDir = (
+    mounts: ReturnType<typeof sdk.Mounts.of>,
+    dir: (typeof contentDirs)[number],
+    mountpoint: string,
+  ) =>
+    mountStorage(mounts, location, {
+      subpath: join(contentRoot(location, ''), dir),
+      mountpoint,
+      readonly: false,
+    })
+  const nomadSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'nomad' },
+    contentDirs.reduce(
+      (mounts, dir) => mountContentDir(mounts, dir, `/app/storage/${dir}`),
+      sdk.Mounts.of().mountVolume({
+        volume: sdk.volumes.main,
+        subpath: null,
+        mountpoint: '/app/storage',
+        readonly: false,
+      }),
+    ),
+    'nomad-sub',
+  )
+  const kiwixSub = sdk.SubContainer.of(
+    effects,
+    { imageId: 'kiwix' },
+    mountContentDir(sdk.Mounts.of(), 'zim', '/data'),
+    'kiwix-sub',
+  )
+
+  return daemons
     .addOneshot('kiwix-library', {
       subcontainer: nomadSub,
       exec: {
+        // An empty list is valid even if newly discovered ZIM files belong in it.
         command: [
           'bash',
           '-c',
-          'mkdir -p /app/storage/zim && [ -f /app/storage/zim/kiwix-library.xml ] || printf \'%s\\n\' \'<?xml version="1.0" encoding="UTF-8"?>\' \'<library version="20110515"></library>\' > /app/storage/zim/kiwix-library.xml',
+          `cd /app/storage/zim
+list=${kiwixLibraryFile}
+if ! grep -qs '<book' "$list"; then
+  if compgen -G '*.zim' > /dev/null; then
+    rm -f "$list"
+  elif [ ! -f "$list" ]; then
+    printf '%s\\n' '<?xml version="1.0" encoding="UTF-8"?>' '<library version="20110515"></library>' > "$list"
+  fi
+fi`,
         ],
       },
       requires: [],
@@ -348,7 +535,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
       exec: {
         command: sdk.useEntrypoint([
           '--library',
-          '/data/kiwix-library.xml',
+          `/data/${kiwixLibraryFile}`,
           '--monitorLibrary',
           '--address=127.0.0.1',
           `--urlRootLocation=${kiwix.path.slice(0, -1)}`,
@@ -368,65 +555,5 @@ export const main = sdk.setupMain(async ({ effects }) => {
           }),
       },
       requires: ['kiwix-library'],
-    })
-    .addDaemon('kolibri', {
-      subcontainer: kolibriSub,
-      exec: {
-        command: sdk.useEntrypoint(),
-        env: {
-          KOLIBRI_LISTEN_ADDRESS: '127.0.0.1',
-          KOLIBRI_HTTP_PORT: String(kolibri.port),
-          KOLIBRI_URL_PATH_PREFIX: kolibri.path,
-          KOLIBRI_ZIP_CONTENT_PORT: String(kolibriZipPort),
-        },
-      },
-      ready: {
-        display: i18n('Education Platform'),
-        fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, appUrl(kolibri), {
-            timeout: 10_000,
-            errorMessage: i18n('The education platform is not ready'),
-            successMessage: i18n('The education platform is ready'),
-          }),
-      },
-      requires: [],
-    })
-    .addDaemon('flatnotes', {
-      subcontainer: flatnotesSub,
-      exec: {
-        command: sdk.useEntrypoint(),
-        env: {
-          FLATNOTES_HOST: '127.0.0.1',
-          FLATNOTES_PORT: String(flatnotes.port),
-          FLATNOTES_PATH_PREFIX: flatnotes.path.slice(0, -1),
-          FLATNOTES_AUTH_TYPE: 'none',
-        },
-      },
-      ready: {
-        display: i18n('Notes'),
-        fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, appUrl(flatnotes), {
-            timeout: 10_000,
-            errorMessage: i18n('Notes is not ready'),
-            successMessage: i18n('Notes is ready'),
-          }),
-      },
-      requires: [],
-    })
-    .addDaemon('cyberchef', {
-      subcontainer: cyberchefSub,
-      exec: {
-        command: sdk.useEntrypoint(),
-      },
-      ready: {
-        display: i18n('Data Tools'),
-        fn: () =>
-          sdk.healthCheck.checkWebUrl(effects, appUrl(cyberchef), {
-            timeout: 10_000,
-            errorMessage: i18n('Data tools are not ready'),
-            successMessage: i18n('Data tools are ready'),
-          }),
-      },
-      requires: [],
     })
 })

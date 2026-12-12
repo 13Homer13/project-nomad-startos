@@ -5,6 +5,12 @@ export const uiPort = 8080
 export const commandCenterPort = 8081
 export const kolibriZipPort = 8311
 
+// The directories of the content volume, and NOMAD's folder on a shared volume
+// that holds them instead.
+export const contentDirs = ['zim', 'maps'] as const
+export const volumeFolder = 'project-nomad'
+export const kiwixLibraryFile = 'kiwix-library.xml'
+
 export const kiwix = { port: 8090, path: '/library/' } as const
 export const kolibri = { port: 8310, path: '/education/' } as const
 export const flatnotes = { port: 8200, path: '/notes/' } as const

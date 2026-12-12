@@ -13,3 +13,5 @@ bare clone with no workspace, the full guide is at <https://docs.start9.com/pack
 - **`VERSION` is set twice** — `startos/versions/current.ts` and the `buildArgs` in `startos/manifest/index.ts`; the app reports the build arg.
 - **Never edit `upstream-project/`** — change behavior with a numbered patch in `patches/`, regenerated from a clean copy of the submodule.
 - **Run `npm ci` only in this repo**, never inside `upstream-project/admin`; a host `node_modules` there is kept out of the image by `.dockerignore` but dirties the submodule.
+- **Mount only `zim` and `maps` from a shared volume, as essential mounts** — they sit inside `main` at `/app/storage`, so an optional mount that fails lets NOMAD download into `main`.
+- **Delete the built `.s9pk` after changing only `patches/`** — `make` does not track that directory, so it returns the old package.

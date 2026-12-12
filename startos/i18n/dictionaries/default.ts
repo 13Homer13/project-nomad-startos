@@ -61,6 +61,40 @@ const dict = {
   'On: the AI assistant and knowledge base use the Ollama package, and StartOS lists it as a dependency to install and keep running. Off: the AI pages report the assistant as unavailable, whether or not Ollama is installed.': 44,
   'AI Assistant': 45,
   'Turn the local AI assistant on or off. It runs on the Ollama package. Saving restarts Project NOMAD if it is running.': 46,
+
+  // contentFiles.ts, main.ts (content)
+  'Content Storage': 47,
+  'The shared volume ${volume}, which holds the library and maps, is not available. Reconnect it, then restart Project NOMAD if it does not recover by itself.': 48,
+  'Project NOMAD no longer has access to a shared volume that holds its library and maps. Give it access under Shared Volumes in StartOS, or run "Content Storage" to choose another place.': 49,
+  'Project NOMAD has read-only access to ${volume}, which holds the library and maps. Change the access to read/write in StartOS, or run "Content Storage" to choose another place.': 50,
+  'Copying the library and maps: ${done} of ${total} GB': 51,
+  'Not enough space to copy the library and maps: ${needed} GB still to copy, ${free} GB free. Free some space and restart Project NOMAD, or run "Content Storage" to choose another place.': 52,
+
+  // actions/contentStorage.ts
+  'Choose where Project NOMAD keeps its library and maps: on this server, or on a shared volume such as an attached drive.': 53,
+  'A new location restarts Project NOMAD. Copying a large library can take hours.': 54,
+  Location: 55,
+  'A shared volume appears here once you give Project NOMAD access to it under Shared Volumes in StartOS. It needs read/write access.': 56,
+  'This server': 57,
+  'Shared volume: ${volume}': 58,
+  'Shared volume: ${volume} (network, may be slow)': 59,
+  'Copy my files there': 60,
+  'On: the library and maps you have are copied to the new location, and the originals stay where they are. The Command Center and library cannot be used until the copy is done. Off: Project NOMAD shows only what is already at the new location.': 61,
+  'Project NOMAD needs read/write access to that shared volume. Change its access under Shared Volumes in StartOS, then run this action again.': 62,
+
+  // actions/deleteOldContent.ts
+  'Delete Old Content': 63,
+  'Free space on this server by deleting the library and maps left there after a move to a shared volume. The files on the shared volume stay.': 64,
+  'The files are deleted permanently.': 65,
+  'Available once the library and maps are on a shared volume and any copy has finished.': 66,
+  'Files to delete': 67,
+  'Library and maps on this server · ${size} GB': 68,
+  'There is no library or map content on this server.': 69,
+  'The shared volume lacks matching copies of ${count} files. Copy them before deleting the originals.': 70,
+  'Old Content Deleted': 71,
+  'Freed ${size} GB on this server.': 72,
+  'Project NOMAD could not prepare its library and map folders on ${volume}. Check the available space and write access, then restart Project NOMAD.': 73,
+  'The destination already has a different entry at ${path}. Move it out of the way or choose another location, then try the copy again.': 74,
 } as const
 
 /**
