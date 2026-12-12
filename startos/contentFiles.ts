@@ -173,10 +173,7 @@ async function scanContent(root: string) {
   return entries
 }
 
-function destinationConflict(
-  target: ReadonlyMap<string, Stats>,
-  path: string,
-) {
+function destinationConflict(target: ReadonlyMap<string, Stats>, path: string) {
   if (target.has(path)) return path
   for (let parent = dirname(path); parent !== '.'; parent = dirname(parent)) {
     if (target.get(parent)?.isDirectory() === false) return parent
