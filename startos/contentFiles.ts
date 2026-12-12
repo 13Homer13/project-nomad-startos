@@ -92,7 +92,10 @@ type ContentStorageState =
 /** The Command Center and Kiwix must stay down outside `serve`. */
 export async function prepareContentStorage(
   effects: T.Effects,
-  { contentVolume, copyFrom }: {
+  {
+    contentVolume,
+    copyFrom,
+  }: {
     contentVolume: string | null
     copyFrom: string | null
   },
