@@ -63,7 +63,7 @@ The CyberChef image doubles as the nginx reverse proxy without adding another im
 
 ## Volume and Data Layout
 
-Four volumes. The `content` volume is the only one not backed up.
+Four volumes. The `content` volume is the only one not backed up, and two rebuildable folders in `main` are left out too (see [Backups and Restore](#backups-and-restore)).
 
 | Volume    | Mount point                                              | Holds                                                                   |
 | --------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -146,11 +146,18 @@ If `nomad` fails after the grace period while the apps are green, check the prox
 
 ## Backups and Restore
 
-The `main`, `db` and `startos` volumes are copied wholesale with the service stopped. MySQL's data directory is copied rather than dumped — InnoDB recovers from the copy as it would after a power loss — so the database, its accounts and the generated secrets that match them come back together, along with settings, notes, Kolibri progress, knowledge-base uploads and embeddings.
+The `main`, `db` and `startos` volumes are copied with the service stopped. MySQL's data directory is copied rather than dumped — InnoDB recovers from the copy as it would after a power loss — so the database, its accounts and the generated secrets that match them come back together, along with settings, notes, Kolibri's database (users, facilities, progress, channel list) and knowledge-base uploads.
+
+Two rebuildable parts of `main` are excluded:
+
+- **`qdrant/`**, the knowledge base's vector store. Which files are indexed lives in MySQL, so after a restore **Sync Storage** in the Knowledge Base re-embeds every file that is marked indexed but has no vectors, through Ollama, so **Use Ollama** must be on and Ollama running. It does not happen on its own. A file whose embedding fails is marked `failed`, and later Syncs skip it; it is re-indexed on its own (`POST /api/rag/files/embed`). Files from ZIMs are re-embedded once they are on disk again: downloaded again, or their shared volume chosen again.
+- **`kolibri-gen2/content/storage/`**, Kolibri's downloaded channel files. Its channel databases in `content/databases/` stay. Kolibri's database would still mark the missing files as available, so the restore's last step runs `kolibri manage scanforcontent` in a temporary Kolibri container; their resources then become unavailable, and channels are re-imported from Kolibri's device page.
+
+Excluded paths are also removed from an existing backup target on the next backup, so a backup made by an older version shrinks too.
 
 Content on a shared volume is not in the backup either. A restored shared volume has a new ID, so NOMAD waits with the **Content Storage** failure until a location is chosen.
 
-The `content` volume is deliberately excluded — it is large and re-downloadable from the Command Center. A restored instance therefore starts with an empty library and maps until content is downloaded again, while the catalog, notes and AI knowledge base are intact. Ollama is not part of the backup; install it before or after a restore, and its models are re-downloaded through its own package.
+The `content` volume is deliberately excluded — it is large and re-downloadable from the Command Center. A restored instance therefore starts with an empty library and maps until content is downloaded again, while the catalog, notes and the knowledge base's files and their indexing state are intact (its vectors are rebuilt as described above). Ollama is not part of the backup; install it before or after a restore, and its models are re-downloaded through its own package.
 
 ## Limitations and Differences
 
