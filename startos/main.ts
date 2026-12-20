@@ -24,9 +24,11 @@ import {
   kiwixInterfaceId,
   kiwixLibraryFile,
   kolibri,
+  kolibriHomeMount,
   kolibriZipPort,
   proxyConfig,
   qdrant,
+  qdrantStorageMount,
   uiHostId,
   uiPort,
 } from './utils'
@@ -97,24 +99,14 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const qdrantSub = sdk.SubContainer.of(
     effects,
     { imageId: 'qdrant' },
-    sdk.Mounts.of().mountVolume({
-      volume: sdk.volumes.main,
-      subpath: 'qdrant',
-      mountpoint: '/qdrant/storage',
-      readonly: false,
-    }),
+    sdk.Mounts.of().mountVolume(qdrantStorageMount),
     'qdrant-sub',
   )
 
   const kolibriSub = sdk.SubContainer.of(
     effects,
     { imageId: 'kolibri' },
-    sdk.Mounts.of().mountVolume({
-      volume: sdk.volumes.main,
-      subpath: 'kolibri-gen2',
-      mountpoint: '/kolibri',
-      readonly: false,
-    }),
+    sdk.Mounts.of().mountVolume(kolibriHomeMount),
     'kolibri-sub',
   )
 

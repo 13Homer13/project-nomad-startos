@@ -1,18 +1,18 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '1.35.2:1',
+  version: '1.35.3:0',
   releaseNotes: {
     en_US:
-      "New action, Content Storage: keep the library and maps on a shared volume, such as an attached drive, instead of the server's own drive. It can copy the files you have. Delete Old Content then frees the space on the server.",
+      "Updates Project NOMAD to 1.35.3 (dependency updates, refreshed React DevDocs and Hundred Rabbits ZIMs). Backups are smaller: the AI knowledge base's search index and the Education Platform's downloaded lessons are now left out, because both can be rebuilt. After a restore, press Sync Storage in the Knowledge Base to rebuild the index, and re-import lessons from the Education Platform's device page. Accounts, classes and progress are still backed up.",
     es_ES:
-      'Nueva acción, Almacenamiento de contenido: guarda la biblioteca y los mapas en un volumen compartido, como un disco conectado, en lugar del disco del servidor. Puede copiar los archivos que ya tienes. Después, Eliminar contenido antiguo libera el espacio en el servidor.',
+      'Actualiza Project NOMAD a 1.35.3 (dependencias actualizadas y ZIM de React DevDocs y Hundred Rabbits renovados). Las copias de seguridad son más pequeñas: el índice de búsqueda de la base de conocimiento de IA y las lecciones descargadas de la Plataforma educativa ya no se incluyen, porque ambos se pueden reconstruir. Tras una restauración, pulsa Sync Storage en la Base de conocimiento para reconstruir el índice y vuelve a importar las lecciones desde la página del dispositivo de la Plataforma educativa. Las cuentas, las clases y el progreso siguen incluidos.',
     de_DE:
-      'Neue Aktion „Inhaltsspeicher“: Bibliothek und Karten können auf einem gemeinsamen Volume liegen, etwa einem angeschlossenen Laufwerk, statt auf dem Laufwerk des Servers. Vorhandene Dateien können kopiert werden. „Alte Inhalte löschen“ gibt danach den Platz auf dem Server frei.',
+      'Aktualisiert Project NOMAD auf 1.35.3 (aktualisierte Abhängigkeiten, erneuerte ZIMs für React DevDocs und Hundred Rabbits). Backups werden kleiner: Der Suchindex der KI-Wissensdatenbank und die heruntergeladenen Lektionen der Bildungsplattform werden nicht mehr gesichert, weil sich beide neu aufbauen lassen. Nach einer Wiederherstellung in der Wissensdatenbank auf „Sync Storage“ klicken, um den Index neu aufzubauen, und die Lektionen über die Geräteseite der Bildungsplattform erneut importieren. Konten, Klassen und Fortschritt werden weiterhin gesichert.',
     pl_PL:
-      'Nowa akcja „Miejsce na treści”: bibliotekę i mapy można trzymać na współdzielonym woluminie, np. na podłączonym dysku, zamiast na dysku serwera. Może też skopiować posiadane pliki. Potem „Usuń stare treści” zwalnia miejsce na serwerze.',
+      'Aktualizuje Project NOMAD do 1.35.3 (zaktualizowane zależności, odświeżone pliki ZIM React DevDocs i Hundred Rabbits). Kopie zapasowe są mniejsze: indeks wyszukiwania bazy wiedzy AI i pobrane lekcje Platformy edukacyjnej nie są już kopiowane, bo oba da się odbudować. Po przywróceniu naciśnij „Sync Storage” w Bazie wiedzy, aby odbudować indeks, i ponownie zaimportuj lekcje ze strony urządzenia Platformy edukacyjnej. Konta, klasy i postępy nadal są w kopii.',
     fr_FR:
-      'Nouvelle action, « Stockage des contenus » : gardez la bibliothèque et les cartes sur un volume partagé, par exemple un disque connecté, plutôt que sur le disque du serveur. Elle peut copier vos fichiers. « Supprimer les anciens contenus » libère ensuite l’espace sur le serveur.',
+      'Met à jour Project NOMAD en 1.35.3 (dépendances mises à jour, ZIM React DevDocs et Hundred Rabbits renouvelés). Les sauvegardes sont plus petites : l’index de recherche de la base de connaissances IA et les leçons téléchargées de la Plateforme éducative n’y figurent plus, car les deux peuvent être reconstruits. Après une restauration, appuyez sur « Sync Storage » dans la Base de connaissances pour reconstruire l’index, puis réimportez les leçons depuis la page de l’appareil de la Plateforme éducative. Les comptes, les classes et la progression restent sauvegardés.',
   },
   migrations: {
     up: async ({ effects }) => {},

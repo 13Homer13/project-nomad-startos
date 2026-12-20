@@ -7,7 +7,7 @@
 
 ## What you get on StartOS
 
-The **Command Center** links to the **Information Library**, **Education Platform**, **Notes**, and **Data Tools**. You can also open each app from the service page. Settings, notes, course progress and the AI knowledge base survive a backup.
+The **Command Center** links to the **Information Library**, **Education Platform**, **Notes**, and **Data Tools**. You can also open each app from the service page. Settings, notes, course progress and your AI knowledge-base files survive a backup.
 
 ## Getting set up
 
@@ -55,6 +55,8 @@ Library and map downloads are fetched by the server itself, so the sites they co
 
 ## Limitations
 
-- Downloaded content is large and is **not** included in backups. Settings, notes, progress and the knowledge base are — re-download the library after a restore.
+- Backups keep settings, notes, accounts, course progress, and your knowledge-base files. They omit the offline library, maps, downloaded lessons, and the knowledge base's search index. Keep a separate copy of any lessons you can't re-import from their original source.
+- After a restore, select your shared content storage again or re-download the library and maps. Re-import lessons from the Education Platform's device page.
+- To rebuild the search index, turn on **Use Ollama** and make sure the Ollama service is running. Then open **Knowledge Base** in the AI Assistant and choose **Sync Storage**. Use **Retry** on any file that failed to index.
 - The Supply Depot is gone: the bundled apps are fixed, with no custom containers.
 - Updates, start/stop and resource graphs are handled from StartOS rather than in the app.
