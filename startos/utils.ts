@@ -1,3 +1,5 @@
+import { sdk } from './sdk'
+
 export const uiUsername = 'nomad'
 export const uiHostId = 'ui-multi'
 export const kiwixInterfaceId = 'kiwix'
@@ -16,6 +18,20 @@ export const kolibri = { port: 8310, path: '/education/' } as const
 export const flatnotes = { port: 8200, path: '/notes/' } as const
 export const cyberchef = { port: 8100, path: '/tools/' } as const
 export const qdrant = { port: 6333, path: '' } as const
+
+export const kolibriHomeMount = {
+  volume: sdk.volumes.main,
+  subpath: 'kolibri-gen2',
+  mountpoint: '/kolibri',
+  readonly: false,
+}
+
+export const qdrantStorageMount = {
+  volume: sdk.volumes.main,
+  subpath: 'qdrant',
+  mountpoint: '/qdrant/storage',
+  readonly: false,
+}
 
 export const bundledApps = {
   nomad_kiwix_server: kiwix,

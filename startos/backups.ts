@@ -1,36 +1,36 @@
 import { sdk } from './sdk'
+import { kolibriHomeMount, qdrantStorageMount } from './utils'
 
 // `content` (ZIM libraries and map extracts) is large and re-downloadable, so it is left out.
-// So are two rebuildable parts of `main`: Qdrant's vector store (the knowledge base re-embeds
-// from MySQL's ingest state on the next Sync) and Kolibri's downloaded channel files (Kolibri's
-// own database, with users, facilities and progress, stays in).
 export const { createBackup, restoreInit } = sdk.setupBackups(async () =>
   sdk.Backups.ofVolumes('db', 'startos')
     .addVolume('main', {
       backupOptions: {
         delete: true,
-        exclude: ['/qdrant/', '/kolibri-gen2/content/storage/'],
+        exclude: [
+          `/${qdrantStorageMount.subpath}/`,
+          `/${kolibriHomeMount.subpath}/content/storage/`,
+        ],
       },
     })
-    // Kolibri's database still marks the excluded files as available; re-check the disk so
-    // their resources become unavailable (and can be re-imported) instead of failing to play.
-    // Best effort: a failed scan must not fail the restore of everything else.
+    // Restore reconciles file availability without importing or upgrading channels.
     .setPostRestore(async (effects) => {
       try {
         await sdk.SubContainer.withTemp(
           effects,
           { imageId: 'kolibri' },
-          sdk.Mounts.of().mountVolume({
-            volume: sdk.volumes.main,
-            subpath: 'kolibri-gen2',
-            mountpoint: '/kolibri',
-            readonly: false,
-          }),
+          sdk.Mounts.of().mountVolume(kolibriHomeMount),
           'kolibri-scan',
           async (sub) => {
-            // The image's entrypoint sets Kolibri's node ID and drops to the `kolibri` user.
+            // The entrypoint loads the restored node ID.
             await sub.execFail(
-              ['/entrypoint.sh', 'kolibri', 'manage', 'scanforcontent'],
+              [
+                '/entrypoint.sh',
+                'kolibri',
+                'manage',
+                'scanforcontent',
+                '--channel-import-mode=none',
+              ],
               { user: 'root', timeout: null },
             )
           },

@@ -150,8 +150,8 @@ The `main`, `db` and `startos` volumes are copied with the service stopped. MySQ
 
 Two rebuildable parts of `main` are excluded:
 
-- **`qdrant/`**, the knowledge base's vector store. Which files are indexed lives in MySQL, so after a restore **Sync Storage** in the Knowledge Base re-embeds every file that is marked indexed but has no vectors, through Ollama, so **Use Ollama** must be on and Ollama running. It does not happen on its own. A file whose embedding fails is marked `failed`, and later Syncs skip it; it is re-indexed on its own (`POST /api/rag/files/embed`). Files from ZIMs are re-embedded once they are on disk again: downloaded again, or their shared volume chosen again.
-- **`kolibri-gen2/content/storage/`**, Kolibri's downloaded channel files. Its channel databases in `content/databases/` stay. Kolibri's database would still mark the missing files as available, so the restore's last step runs `kolibri manage scanforcontent` in a temporary Kolibri container; their resources then become unavailable, and channels are re-imported from Kolibri's device page.
+- **`qdrant/`**, the knowledge base's vector store. MySQL retains the per-file ingest state. **Sync Storage** queues previously indexed files that are on disk but have no vectors. Installing or starting Ollama alone does not queue them. Later syncs skip files marked `failed` or `stalled`.
+- **`kolibri-gen2/content/storage/`**, Kolibri's downloaded channel files. Its channel databases in `content/databases/` stay. Restore runs `kolibri manage scanforcontent --channel-import-mode=none` before Kolibri starts. This corrects the availability of missing files without importing or upgrading channels. A failed scan logs a warning and does not abort restore; missing resources can still appear playable until a scan succeeds.
 
 Excluded paths are also removed from an existing backup target on the next backup, so a backup made by an older version shrinks too.
 
