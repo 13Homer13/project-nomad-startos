@@ -40,7 +40,7 @@ index e9d4b21..3179cd5 100644
              return archMap[arch] || arch.toLowerCase()
          } catch {
 diff --git a/admin/app/services/benchmark_service.ts b/admin/app/services/benchmark_service.ts
-index 1a3721d..9e2c467 100644
+index 1a3721d..7f1a905 100644
 --- a/admin/app/services/benchmark_service.ts
 +++ b/admin/app/services/benchmark_service.ts
 @@ -35,12 +35,16 @@ import type { AiBackend } from '../utils/ai_backend.js'
@@ -98,40 +98,116 @@ index 1a3721d..9e2c467 100644
      try {
        const info = await this.dockerService.docker.getImage(SYSBENCH_IMAGE).inspect()
        const repoDigest = (info?.RepoDigests ?? []).find((d: string) => d.includes('@sha256:'))
-@@ -1736,9 +1749,11 @@ export class BenchmarkService {
-   }
- 
-   /**
--   * Run a sysbench command in a Docker container
-+   * Run a sysbench command in a Docker container, or locally under StartOS
+@@ -1591,8 +1604,7 @@ export class BenchmarkService {
+    * (total_events / total_time) the leaderboard cross-checks against events/sec.
     */
-   private async _runSysbenchCommand(cmd: string[]): Promise<string> {
-+    if (isStartosRuntime()) return this._runLocalSysbenchCommand(cmd)
-+
-     let container: Dockerode.Container | null = null
-     try {
-       // Create container with TTY to avoid multiplexed output
-@@ -1796,6 +1811,32 @@ export class BenchmarkService {
+   private async _runSysbenchCpu(threads: number): Promise<SysbenchCpuResult> {
+-    const output = await this._runSysbenchCommand([
+-      'sysbench',
++    const output = await this._runSysbenchCommands([
+       'cpu',
+       '--cpu-max-prime=20000',
+       `--threads=${threads}`,
+@@ -1634,8 +1646,7 @@ export class BenchmarkService {
+    * Run sysbench memory benchmark
+    */
+   private async _runSysbenchMemory(): Promise<SysbenchMemoryResult> {
+-    const output = await this._runSysbenchCommand([
+-      'sysbench',
++    const output = await this._runSysbenchCommands([
+       'memory',
+       '--memory-block-size=1K',
+       '--memory-total-size=10G',
+@@ -1665,18 +1676,7 @@ export class BenchmarkService {
+    * Run sysbench disk read benchmark
+    */
+   private async _runSysbenchDiskRead(): Promise<SysbenchDiskResult> {
+-    // Run prepare, test, and cleanup in a single container
+-    // This is necessary because each container has its own filesystem
+-    // --file-extra-flags=direct (O_DIRECT) on the run bypasses the page cache so
+-    // we measure real device throughput, not RAM (W4). Only the run needs it;
+-    // prepare/cleanup are plain file ops. v2 reference disk numbers are O_DIRECT.
+-    const output = await this._runSysbenchCommand([
+-      'sh',
+-      '-c',
+-      'sysbench fileio --file-total-size=1G --file-num=4 prepare && ' +
+-        'sysbench fileio --file-total-size=1G --file-num=4 --file-test-mode=seqrd --file-extra-flags=direct --time=30 run && ' +
+-        'sysbench fileio --file-total-size=1G --file-num=4 cleanup',
+-    ])
++    const output = await this._runSysbenchFileIo('seqrd')
+ 
+     // Parse output - look for the Throughput section
+     const readMatch = output.match(/read,\s*MiB\/s:\s*([\d.]+)/i)
+@@ -1703,16 +1703,7 @@ export class BenchmarkService {
+    * Run sysbench disk write benchmark
+    */
+   private async _runSysbenchDiskWrite(): Promise<SysbenchDiskResult> {
+-    // Run prepare, test, and cleanup in a single container
+-    // This is necessary because each container has its own filesystem
+-    // --file-extra-flags=direct (O_DIRECT) on the run bypasses the page cache (W4).
+-    const output = await this._runSysbenchCommand([
+-      'sh',
+-      '-c',
+-      'sysbench fileio --file-total-size=1G --file-num=4 prepare && ' +
+-        'sysbench fileio --file-total-size=1G --file-num=4 --file-test-mode=seqwr --file-extra-flags=direct --time=30 run && ' +
+-        'sysbench fileio --file-total-size=1G --file-num=4 cleanup',
+-    ])
++    const output = await this._runSysbenchFileIo('seqwr')
+ 
+     // Parse output - look for the Throughput section
+     const writeMatch = output.match(/written,\s*MiB\/s:\s*([\d.]+)/i)
+@@ -1735,10 +1726,25 @@ export class BenchmarkService {
      }
    }
  
-+  /**
-+   * Run the same sysbench command as a child process of this daemon.
-+   *
-+   * The container path ran in the sysbench image's writable layer, so the fileio
-+   * tests get a dedicated scratch directory on the main volume instead; it is
-+   * removed after every run, success or failure.
-+   */
-+  private async _runLocalSysbenchCommand(cmd: string[]): Promise<string> {
+-  /**
+-   * Run a sysbench command in a Docker container
+-   */
+-  private async _runSysbenchCommand(cmd: string[]): Promise<string> {
++  private async _runSysbenchFileIo(mode: 'seqrd' | 'seqwr'): Promise<string> {
++    const fileio = ['fileio', '--file-total-size=1G', '--file-num=4']
++    // Score v2 reference disk throughput excludes the page cache.
++    return this._runSysbenchCommands(
++      [...fileio, 'prepare'],
++      [...fileio, `--file-test-mode=${mode}`, '--file-extra-flags=direct', '--time=30', 'run'],
++      [...fileio, 'cleanup']
++    )
++  }
++
++  /** Run sysbench phases in the same scratch filesystem. */
++  private async _runSysbenchCommands(...steps: [string[], ...string[][]]): Promise<string> {
++    if (isStartosRuntime()) return this._runLocalSysbenchCommands(steps)
++
++    const quote = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`
++    const cmd =
++      steps.length === 1
++        ? ['sysbench', ...steps[0]]
++        : ['sh', '-c', steps.map((args) => `sysbench ${args.map(quote).join(' ')}`).join(' && ')]
+     let container: Dockerode.Container | null = null
+     try {
+       // Create container with TTY to avoid multiplexed output
+@@ -1796,8 +1802,35 @@ export class BenchmarkService {
+     }
+   }
+ 
++  // Cancelled phases exit before scratch cleanup.
++  private async _runLocalSysbenchCommands(steps: string[][]): Promise<string> {
 +    await mkdir(STARTOS_BENCHMARK_DIR, { recursive: true })
 +    try {
-+      const [file, ...args] = cmd
-+      const { stdout } = await execFileAsync(file, args, {
-+        cwd: STARTOS_BENCHMARK_DIR,
-+        maxBuffer: 16 * 1024 * 1024,
-+        signal: this.abort?.signal,
-+      })
-+      return stdout.toString().replace(/[\x00-\x08]/g, '').trim()
++      const outputs: string[] = []
++      for (const args of steps) {
++        this._checkCancelled()
++        const run = execFileAsync('sysbench', args, {
++          cwd: STARTOS_BENCHMARK_DIR,
++          maxBuffer: 16 * 1024 * 1024,
++          signal: this.abort?.signal,
++        })
++        // execFile can reject on abort before sysbench closes.
++        const closed = new Promise<void>((resolve) => run.child.once('close', () => resolve()))
++        const { stdout } = await run.finally(() => closed)
++        outputs.push(stdout)
++      }
++      return outputs.join('\n').replace(/[\x00-\x08]/g, '').trim()
 +    } catch (error: any) {
 +      if (this._isCancelled()) throw error
 +      logger.error(`Local sysbench command failed: ${error.message}`)
@@ -142,17 +218,20 @@ index 1a3721d..9e2c467 100644
 +  }
 +
    /**
-    * Like _runSysbenchCommand but attaches to the container's output stream and
+-   * Like _runSysbenchCommand but attaches to the container's output stream and
++   * Like _runSysbenchCommands but attaches to the container's output stream and
     * invokes onLine for every complete line as it arrives, so interim
-@@ -1809,6 +1850,8 @@ export class BenchmarkService {
-     cmd: string[],
-     onLine: (line: string) => void
-   ): Promise<string> {
-+    if (isStartosRuntime()) return this._runLocalSysbenchCommand(cmd)
-+
-     let container: Dockerode.Container | null = null
-     try {
-       container = await this.dockerService.docker.createContainer({
+    * --report-interval lines can drive live telemetry. Still returns the full
+    * accumulated stdout so the caller's final-report regexes (the SCORED numbers)
+@@ -1856,7 +1889,7 @@ export class BenchmarkService {
+       }
+ 
+       // Authoritative output for the SCORED parse. Fetch the complete captured
+-      // log AFTER exit, exactly like _runSysbenchCommand does, rather than
++      // log AFTER exit, exactly like _runSysbenchCommands does, rather than
+       // trusting the live attach stream — attach 'data' events can flush after
+       // container.wait() resolves, which would truncate the final report and
+       // break the scoring regexes. This makes the returned output byte-identical
 diff --git a/admin/app/services/docker_service.ts b/admin/app/services/docker_service.ts
 index f1b6978..c52d25a 100644
 --- a/admin/app/services/docker_service.ts
