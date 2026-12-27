@@ -23,7 +23,7 @@ The Command Center dashboard is the hub: each tile opens its app, and the Settin
 
 ### Information Library
 
-Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here. The library runs on a separate address to keep archived pages separate from your notes and dashboard. If you use a public domain for the Command Center, enable it on the **Information Library** interface too. If the tile can't find the library on your current hostname, open the Information Library interface from StartOS.
+Offline Wikipedia, medical references, how-to guides and ebooks, downloaded from the Command Center and read here. **Search all books** on the dashboard searches your books in one language at once, and the moon button in the library switches to dark mode. The library runs on a separate address to keep archived pages separate from your notes and dashboard. If you use a public domain for the Command Center, enable it on the **Information Library** interface too. If the tile can't find the library on your current hostname, open the Information Library interface from StartOS.
 
 ### Education Platform
 
@@ -35,7 +35,7 @@ Notes is a local Markdown notebook; Data Tools is CyberChef for encoding, encryp
 
 ### AI Assistant
 
-Available once **Use Ollama** is on in the **AI Assistant** action and the Ollama package is running. Pull a model in its settings, then chat; documents you upload to the knowledge base are embedded so answers can cite them.
+Available once **Use Ollama** is on in the **AI Assistant** action and the Ollama package is running. Pull a model in its settings, then chat; documents you upload to the knowledge base are embedded so answers can cite them. If other services use the same Ollama, note that a model you delete in NOMAD is gone for them too.
 
 ### Keeping the library on another drive
 

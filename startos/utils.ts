@@ -19,6 +19,17 @@ export const flatnotes = { port: 8200, path: '/notes/' } as const
 export const cyberchef = { port: 8100, path: '/tools/' } as const
 export const qdrant = { port: 6333, path: '' } as const
 
+// Kiwix dark mode: where the Command Center image carries the files, the folder
+// their resource list names, and the folder in the Kiwix subcontainer that holds
+// them. Upstream keeps them in the ZIM folder, which Content Storage would copy.
+export const kiwixTheme = {
+  source: '/app/assets/kiwix-theme',
+  upstreamDir: '/data/.nomad-kiwix-theme',
+  dir: '/etc/kiwix-theme',
+  list: 'resources.list',
+  script: 'polyfills.js',
+} as const
+
 export const kolibriHomeMount = {
   volume: sdk.volumes.main,
   subpath: 'kolibri-gen2',
@@ -130,6 +141,11 @@ server {
     location = ${kiwix.path} {
         if ($library_url = '') { return 404 'Open the Information Library interface in StartOS.'; }
         return 302 $library_url;
+    }
+    # Search all books: the Command Center opens this path on its own origin.
+    location = ${kiwix.path}search {
+        if ($library_url = '') { return 404 'Open the Information Library interface in StartOS.'; }
+        return 302 \${library_url}search$is_args$args;
     }
     ${sharedRoutes}
     location / { proxy_pass http://127.0.0.1:${commandCenterPort}; }

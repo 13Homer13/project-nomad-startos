@@ -53,7 +53,7 @@ index 11ad747..68bb40e 100644
        const now = Date.now()
        if (_assistantNameCache && now < _assistantNameCache.expiresAt) {
 diff --git a/admin/inertia/components/GpuPassthroughAlert.tsx b/admin/inertia/components/GpuPassthroughAlert.tsx
-index f0c7238..757bc1c 100644
+index bc7a94c..a81255f 100644
 --- a/admin/inertia/components/GpuPassthroughAlert.tsx
 +++ b/admin/inertia/components/GpuPassthroughAlert.tsx
 @@ -6,6 +6,7 @@ import { useNotifications } from '~/context/NotificationContext'
@@ -62,9 +62,9 @@ index f0c7238..757bc1c 100644
  import type { GpuHealthStatus } from '../../types/system'
 +import { useManagedByStartos } from '~/hooks/useManagedByStartos'
  
- const DISMISS_KEY = 'nomad:gpu-banner-dismissed'
- const HSA_OVERRIDE_PATTERN = /^\d{1,2}\.\d{1,2}\.\d{1,2}$/
-@@ -28,6 +29,7 @@ export default function GpuPassthroughAlert({
+ // Exported so the benchmark GPU pre-flight (#1083) can un-dismiss the banner
+ // before sending the user to it for the fix.
+@@ -30,6 +31,7 @@ export default function GpuPassthroughAlert({
  }) {
    const { addNotification } = useNotifications()
    const { openModal, closeAllModals } = useModals()
@@ -72,7 +72,7 @@ index f0c7238..757bc1c 100644
    const [reinstalling, setReinstalling] = useState(false)
    const [dismissed, setDismissed] = useState(() => {
      try {
-@@ -37,6 +39,9 @@ export default function GpuPassthroughAlert({
+@@ -39,6 +41,9 @@ export default function GpuPassthroughAlert({
      }
    })
  
@@ -220,7 +220,7 @@ index 64b9398..2f1f2d0 100644
          )}
        </div>
 diff --git a/admin/inertia/pages/home.tsx b/admin/inertia/pages/home.tsx
-index b22614b..f987ca6 100644
+index 181f9ba..8b19d6a 100644
 --- a/admin/inertia/pages/home.tsx
 +++ b/admin/inertia/pages/home.tsx
 @@ -13,6 +13,7 @@ import { getServiceLink } from '~/lib/navigation'
@@ -231,7 +231,7 @@ index b22614b..f987ca6 100644
  import { useSystemSetting } from '~/hooks/useSystemSetting'
  import {
    useBenchmarkRerunBanner,
-@@ -123,6 +124,7 @@ export default function Home(props: {
+@@ -125,6 +126,7 @@ export default function Home(props: {
  }) {
    const items: DashboardItem[] = []
    const updateInfo = useUpdateAvailable();
@@ -239,7 +239,7 @@ index b22614b..f987ca6 100644
    const rerunBanner = useBenchmarkRerunBanner()
    const queryClient = useQueryClient()
    const { aiAssistantName } = usePage<{ aiAssistantName: string }>().props
-@@ -217,8 +219,9 @@ export default function Home(props: {
+@@ -253,8 +255,9 @@ export default function Home(props: {
      items.push(DRUG_REFERENCE_ITEM)
    }
  
@@ -251,7 +251,7 @@ index b22614b..f987ca6 100644
  
    // Sort all items by display order
    items.sort((a, b) => a.displayOrder - b.displayOrder)
-@@ -227,7 +230,7 @@ export default function Home(props: {
+@@ -263,7 +266,7 @@ export default function Home(props: {
      <AppLayout>
        <Head title="Command Center" />
        {
@@ -366,7 +366,7 @@ index fe3d449..9c97e30 100644
            <ContentUpdatesSection />
            <div className="bg-surface-primary rounded-lg border shadow-md overflow-hidden py-6 mt-12">
 diff --git a/admin/start/routes.ts b/admin/start/routes.ts
-index f1f4b21..a7a2a0a 100644
+index 681fe12..035f89d 100644
 --- a/admin/start/routes.ts
 +++ b/admin/start/routes.ts
 @@ -28,6 +28,7 @@ import ZimController from '#controllers/zim_controller'
@@ -377,7 +377,7 @@ index f1f4b21..a7a2a0a 100644
  import {
    remoteDownloadValidator,
    remoteDownloadWithMetadataValidator,
-@@ -100,7 +101,10 @@ router.get('/home', [HomeController, 'home'])
+@@ -104,7 +105,10 @@ router.get('/home', [HomeController, 'home'])
  router.on('/about').renderInertia('about')
  router.get('/chat', [ChatsController, 'inertia'])
  router.get('/maps', [MapsController, 'index'])
@@ -389,7 +389,7 @@ index f1f4b21..a7a2a0a 100644
  router.on('/knowledge-base').redirectToPath('/chat?knowledge_base=true') // redirect for legacy knowledge-base links
  
  router.get('/easy-setup', [EasySetupController, 'index'])
-@@ -138,7 +142,12 @@ router
+@@ -142,7 +146,12 @@ router
  router
    .group(() => {
      router.get('/system', [SettingsController, 'system'])
@@ -403,7 +403,7 @@ index f1f4b21..a7a2a0a 100644
      router.get('/legal', [SettingsController, 'legal'])
      router.get('/maps', [SettingsController, 'maps'])
      router.get('/models', [SettingsController, 'models'])
-@@ -546,63 +555,65 @@ router
+@@ -578,63 +587,65 @@ router
        tags: ['system'],
        request: affectServiceValidator,
      })
@@ -526,7 +526,7 @@ index f1f4b21..a7a2a0a 100644
      documented(router.post('/services/links', [SystemController, 'createLinkTile']), {
        summary: 'Create a dashboard link tile',
        tags: ['system'],
-@@ -629,24 +640,26 @@ router
+@@ -661,24 +672,26 @@ router
        summary: 'Get service stats',
        tags: ['system'],
      })
@@ -571,7 +571,7 @@ index f1f4b21..a7a2a0a 100644
      documented(router.get('/content/auto-update/status', [SystemController, 'getContentAutoUpdateStatus']), {
        summary: 'Get content auto-update status',
        tags: ['system'],
-@@ -656,27 +669,29 @@ router
+@@ -688,27 +701,29 @@ router
        tags: ['system'],
        request: subscribeToReleaseNotesValidator,
      })

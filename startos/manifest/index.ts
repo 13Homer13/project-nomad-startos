@@ -16,7 +16,7 @@ export const manifest = setupManifest({
   sharedVolumes: true,
   images: {
     nomad: {
-      source: { dockerBuild: { buildArgs: { VERSION: '1.35.3' } } },
+      source: { dockerBuild: { buildArgs: { VERSION: '1.36.1' } } },
       arch,
     },
     mysql: {

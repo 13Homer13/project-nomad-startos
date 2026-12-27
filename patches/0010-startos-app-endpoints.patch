@@ -21,7 +21,7 @@ index 34276f4..3d32378 100644
      return inertia.render('easy-setup/index', {
        system: {
 diff --git a/admin/app/controllers/ollama_controller.ts b/admin/app/controllers/ollama_controller.ts
-index d0dce83..db2b412 100644
+index a8330f6..e88c148 100644
 --- a/admin/app/controllers/ollama_controller.ts
 +++ b/admin/app/controllers/ollama_controller.ts
 @@ -1,5 +1,6 @@
@@ -31,7 +31,7 @@ index d0dce83..db2b412 100644
  import { OllamaService, type NomadChatUsage } from '#services/ollama_service'
  import { TokenCalibrationService } from '#services/token_calibration_service'
  import { RagPipelineService } from '#services/rag_pipeline_service'
-@@ -392,7 +393,7 @@ export default class OllamaController {
+@@ -393,7 +394,7 @@ export default class OllamaController {
    }
  
    async remoteStatus() {
@@ -40,7 +40,7 @@ index d0dce83..db2b412 100644
      if (!remoteUrl) {
        return { configured: false, connected: false }
      }
-@@ -407,6 +408,9 @@ export default class OllamaController {
+@@ -406,6 +407,9 @@ export default class OllamaController {
    }
  
    async configureRemote({ request, response }: HttpContext) {
@@ -51,7 +51,7 @@ index d0dce83..db2b412 100644
  
      const ollamaService = await Service.query().where('service_name', SERVICE_NAMES.OLLAMA).first()
 diff --git a/admin/app/controllers/settings_controller.ts b/admin/app/controllers/settings_controller.ts
-index 9f47a0a..d8629c5 100644
+index 31608a5..7846afd 100644
 --- a/admin/app/controllers/settings_controller.ts
 +++ b/admin/app/controllers/settings_controller.ts
 @@ -1,4 +1,5 @@
@@ -67,9 +67,9 @@ index 9f47a0a..d8629c5 100644
 -    const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
 +    const remoteOllamaUrl = await remoteOllamaURL()
      const ollamaFlashAttention = await KVStore.getValue('ai.ollamaFlashAttention')
+     const manageRemoteModels = await KVStore.getValue('ai.manageRemoteModels')
      const autoThinking = await KVStore.getValue('ai.autoThinking')
-     const tasksModel = await KVStore.getValue('ai.tasksModel')
-@@ -174,12 +175,15 @@ export default class SettingsController {
+@@ -176,12 +177,15 @@ export default class SettingsController {
  
    async getSetting({ request, response }: HttpContext) {
      const { key } = await getSettingSchema.validate({ key: request.qs().key });
@@ -86,88 +86,25 @@ index 9f47a0a..d8629c5 100644
      const valueError = validateSettingValue(reqData.key, reqData.value)
      if (valueError) {
        return response.status(422).send({ success: false, message: valueError })
-diff --git a/admin/app/services/benchmark_service.ts b/admin/app/services/benchmark_service.ts
-index 76fc1c5..c8676e2 100644
---- a/admin/app/services/benchmark_service.ts
-+++ b/admin/app/services/benchmark_service.ts
-@@ -41,7 +41,7 @@ import { DockerService } from './docker_service.js'
+diff --git a/admin/app/services/ai_backend_service.ts b/admin/app/services/ai_backend_service.ts
+index 528fb61..fa4e77e 100644
+--- a/admin/app/services/ai_backend_service.ts
++++ b/admin/app/services/ai_backend_service.ts
+@@ -1,4 +1,4 @@
+-import KVStore from '#models/kv_store'
++import { remoteOllamaURL } from '#services/startos_service_backend'
  import { SERVICE_NAMES } from '../../constants/service_names.js'
- import { BROADCAST_CHANNELS } from '../../constants/broadcast.js'
- import { BenchmarkTelemetrySampler } from './benchmark_telemetry.js'
--import { isStartosRuntime, STARTOS_STORAGE_ROOT } from './startos_service_backend.js'
-+import { isStartosRuntime, remoteOllamaURL, STARTOS_STORAGE_ROOT } from './startos_service_backend.js'
- import Dockerode from 'dockerode'
+ import { chooseAiBackend, normalizeBaseUrl, type AiBackend } from '../utils/ai_backend.js'
  
- const execFileAsync = promisify(execFile)
-@@ -339,7 +339,7 @@ export class BenchmarkService {
-     // AI ran on the hardware being submitted, so blocking it is a false
-     // positive — see isSelfHostedOllamaUrl for which forms qualify and why a
-     // LAN address deliberately does not.
--    const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
-+    const remoteOllamaUrl = await remoteOllamaURL()
-     if (remoteOllamaUrl && isSelfHostedOllamaUrl(remoteOllamaUrl)) {
-       logger.info(
-         `[BenchmarkService] ai.remoteOllamaUrl (${remoteOllamaUrl}) points at this machine; treating the AI result as local for submission purposes`
-diff --git a/admin/app/services/docker_service.ts b/admin/app/services/docker_service.ts
-index 5317e64..99c403c 100644
---- a/admin/app/services/docker_service.ts
-+++ b/admin/app/services/docker_service.ts
-@@ -32,6 +32,7 @@ import {
-   isStartosRuntime,
-   managedByStartosDocker,
-   probeStartosServicesStatus,
-+  remoteOllamaURL,
-   startosServiceURL,
-   MANAGED_BY_STARTOS,
-   STARTOS_STORAGE_ROOT,
-@@ -252,16 +253,10 @@ export class DockerService {
-       return null
-     }
+@@ -9,7 +9,7 @@ import { chooseAiBackend, normalizeBaseUrl, type AiBackend } from '../utils/ai_b
+  * no AI at all and must never be read as unmanaged.
+  */
+ export async function resolveAiBackend(): Promise<AiBackend | null> {
+-  const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
++  const remoteUrl = await remoteOllamaURL()
+   if (normalizeBaseUrl(remoteUrl)) return chooseAiBackend(remoteUrl, null)
  
--    if (isStartosRuntime()) {
--      if (serviceName === SERVICE_NAMES.OLLAMA) {
--        const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
--        if (remoteUrl) return remoteUrl
--      }
--      return startosServiceURL(serviceName)
--    }
-+    if (isStartosRuntime()) return startosServiceURL(serviceName)
- 
-     if (serviceName === SERVICE_NAMES.OLLAMA) {
--      const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
-+      const remoteUrl = (await remoteOllamaURL())?.trim()
-       if (remoteUrl) return remoteUrl
-     }
- 
-diff --git a/admin/app/services/ollama_service.ts b/admin/app/services/ollama_service.ts
-index 54f8e9d..f8fa3ef 100644
---- a/admin/app/services/ollama_service.ts
-+++ b/admin/app/services/ollama_service.ts
-@@ -225,19 +225,12 @@ export class OllamaService {
-   private async _initialize() {
-     if (!this.initPromise) {
-       this.initPromise = (async () => {
--        // Check KVStore for a custom base URL (remote Ollama, LM Studio, llama.cpp, etc.)
--        const customUrl = (await KVStore.getValue('ai.remoteOllamaUrl')) as string | null
--        if (customUrl && customUrl.trim()) {
--          this.baseUrl = customUrl.trim().replace(/\/$/, '')
--        } else {
--          // Fall back to the local Ollama container managed by Docker
--          const dockerService = new (await import('./docker_service.js')).DockerService()
--          const ollamaUrl = await dockerService.getServiceURL(SERVICE_NAMES.OLLAMA)
--          if (!ollamaUrl) {
--            throw new Error('Ollama service is not installed or running.')
--          }
--          this.baseUrl = ollamaUrl.trim().replace(/\/$/, '')
-+        const dockerService = new (await import('./docker_service.js')).DockerService()
-+        const ollamaUrl = await dockerService.getServiceURL(SERVICE_NAMES.OLLAMA)
-+        if (!ollamaUrl) {
-+          throw new Error('Ollama service is not installed or running.')
-         }
-+        this.baseUrl = ollamaUrl.trim().replace(/\/$/, '')
- 
-         this.openai = new OpenAI({
-           apiKey: 'nomad', // Required by SDK; not validated by Ollama/LM Studio/llama.cpp
+   // Lazy: docker_service imports this module, and pulls in most of the app.
 diff --git a/admin/app/services/startos_service_backend.ts b/admin/app/services/startos_service_backend.ts
 index 41341c2..0548cb2 100644
 --- a/admin/app/services/startos_service_backend.ts
@@ -258,50 +195,8 @@ index 41341c2..0548cb2 100644
  export function managedByStartosDocker(): Docker {
    const trap: any = new Proxy(function () {}, {
      apply() {
-diff --git a/admin/app/services/system_service.ts b/admin/app/services/system_service.ts
-index 343c256..573fa4f 100644
---- a/admin/app/services/system_service.ts
-+++ b/admin/app/services/system_service.ts
-@@ -38,7 +38,7 @@ import { invalidateAssistantNameCache } from '../../config/inertia.js'
- import { invalidateMinRelevanceCache } from '../utils/rag_relevance.js'
- import { invalidateResponseStyleCache } from '../utils/response_style.js'
- import { KiwixLibraryService } from '#services/kiwix_library_service'
--import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
-+import { isStartosRuntime, remoteOllamaURL, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
- 
- @inject()
- export class SystemService {
-@@ -247,9 +247,7 @@ export class SystemService {
-     vram: number
-   }> | null> {
-     try {
--      // If a remote Ollama URL is configured, use it directly without requiring a local container
--      const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
--      if (!remoteOllamaUrl && !isStartosRuntime()) {
-+      if (!isStartosRuntime() && !(await remoteOllamaURL())) {
-         const containers = await this.dockerService.docker.listContainers({ all: false })
-         const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
-         if (!ollamaContainer) {
-@@ -262,7 +260,7 @@ export class SystemService {
-         }
-       }
- 
--      const ollamaUrl = remoteOllamaUrl || (await this.dockerService.getServiceURL(SERVICE_NAMES.OLLAMA))
-+      const ollamaUrl = await this.dockerService.getServiceURL(SERVICE_NAMES.OLLAMA)
-       if (!ollamaUrl) {
-         return null
-       }
-@@ -1054,7 +1052,7 @@ export class SystemService {
-           if (!containerExists) {
-             // Exception: remote Ollama is configured without a local container — don't reset it
-             if (service.service_name === SERVICE_NAMES.OLLAMA) {
--              const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
-+              const remoteUrl = await remoteOllamaURL()
-               if (remoteUrl) continue
-             }
-             logger.warn(
 diff --git a/admin/database/seeders/service_seeder.ts b/admin/database/seeders/service_seeder.ts
-index 01ac8c5..5feee11 100644
+index 6d8060b..f5a02b2 100644
 --- a/admin/database/seeders/service_seeder.ts
 +++ b/admin/database/seeders/service_seeder.ts
 @@ -8,7 +8,7 @@ import {
@@ -331,7 +226,7 @@ index 01ac8c5..5feee11 100644
  export default class ServiceSeeder extends BaseSeeder {
    // Use environment variable with fallback to production default
    private static NOMAD_STORAGE_ABS_PATH = env.get(
-@@ -669,33 +658,28 @@ export default class ServiceSeeder extends BaseSeeder {
+@@ -671,33 +660,28 @@ export default class ServiceSeeder extends BaseSeeder {
      }
    }
  
@@ -376,7 +271,7 @@ index 01ac8c5..5feee11 100644
  
      if (newServices.length > 0) {
        await Service.createMany([...newServices])
-@@ -704,11 +688,15 @@ export default class ServiceSeeder extends BaseSeeder {
+@@ -706,11 +690,15 @@ export default class ServiceSeeder extends BaseSeeder {
      for (const service of catalog) {
        const existing = existingServiceMap.get(service.service_name)
        if (!existing || existing.is_custom) continue
@@ -410,7 +305,7 @@ index 2f1f2d0..0a63510 100644
        allServices.some((s) => s.service_name === service)
      )
 diff --git a/admin/inertia/pages/settings/models.tsx b/admin/inertia/pages/settings/models.tsx
-index f77c8b8..ad1c9e6 100644
+index a1bf9e4..1d554ac 100644
 --- a/admin/inertia/pages/settings/models.tsx
 +++ b/admin/inertia/pages/settings/models.tsx
 @@ -22,6 +22,7 @@ import { IconSearch, IconRefresh } from '@tabler/icons-react'
@@ -429,7 +324,7 @@ index f77c8b8..ad1c9e6 100644
    const queryClient = useQueryClient()
  
    const [chatSuggestionsEnabled, setChatSuggestionsEnabled] = useState(
-@@ -484,6 +486,8 @@ export default function ModelsPage(props: {
+@@ -493,6 +495,8 @@ export default function ModelsPage(props: {
              )}
            </div>
  
@@ -438,9 +333,9 @@ index f77c8b8..ad1c9e6 100644
            <StyledSectionHeader title="Remote Connection" className="mt-8 mb-4" />
            <div className="bg-surface-primary rounded-lg border-2 border-border-subtle p-6">
              <p className="text-sm text-text-secondary mb-4">
-@@ -528,6 +532,8 @@ export default function ModelsPage(props: {
-               )}
-             </div>
+@@ -550,6 +554,8 @@ export default function ModelsPage(props: {
+               </div>
+             )}
            </div>
 +            </>
 +          )}

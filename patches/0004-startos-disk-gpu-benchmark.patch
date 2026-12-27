@@ -1,8 +1,8 @@
 diff --git a/admin/adonisrc.ts b/admin/adonisrc.ts
-index f3f09af..98f6902 100644
+index 05b411c..36ade74 100644
 --- a/admin/adonisrc.ts
 +++ b/admin/adonisrc.ts
-@@ -59,6 +59,7 @@ export default defineConfig({
+@@ -61,6 +61,7 @@ export default defineConfig({
      () => import('#providers/version_check_provider'),
      () => import('#providers/gpu_passthrough_remediation_provider'),
      () => import('#providers/drug_install_row_provider'),
@@ -11,7 +11,7 @@ index f3f09af..98f6902 100644
  
    /*
 diff --git a/admin/app/controllers/system_controller.ts b/admin/app/controllers/system_controller.ts
-index ff15e74..fb179ec 100644
+index e9d4b21..3179cd5 100644
 --- a/admin/app/controllers/system_controller.ts
 +++ b/admin/app/controllers/system_controller.ts
 @@ -1,5 +1,6 @@
@@ -21,7 +21,7 @@ index ff15e74..fb179ec 100644
  import { SystemUpdateService } from '#services/system_update_service'
  import { ContainerRegistryService } from '#services/container_registry_service'
  import { AutoUpdateService } from '#services/auto_update_service'
-@@ -274,14 +275,15 @@ export default class SystemController {
+@@ -276,14 +277,15 @@ export default class SystemController {
  
      private async getHostArch(): Promise<string> {
          try {
@@ -40,10 +40,10 @@ index ff15e74..fb179ec 100644
              return archMap[arch] || arch.toLowerCase()
          } catch {
 diff --git a/admin/app/services/benchmark_service.ts b/admin/app/services/benchmark_service.ts
-index a2d4e23..76fc1c5 100644
+index 1a3721d..9e2c467 100644
 --- a/admin/app/services/benchmark_service.ts
 +++ b/admin/app/services/benchmark_service.ts
-@@ -32,14 +32,21 @@ import KVStore from '#models/kv_store'
+@@ -35,12 +35,16 @@ import type { AiBackend } from '../utils/ai_backend.js'
  import { normalizeArchitecture, deriveOsName } from '../utils/platform_metadata.js'
  import { isUnresolvedGpuModel } from '../utils/gpu_model.js'
  import { getFreeBytes } from '../utils/image_disk_preflight.js'
@@ -59,6 +59,11 @@ index a2d4e23..76fc1c5 100644
  import { BenchmarkTelemetrySampler } from './benchmark_telemetry.js'
 +import { isStartosRuntime, STARTOS_STORAGE_ROOT } from './startos_service_backend.js'
  import Dockerode from 'dockerode'
+ import {
+   BenchmarkCancelledError,
+@@ -50,6 +54,9 @@ import {
+ } from '../utils/benchmark_cancel.js'
+ import { clearBenchmarkCancel, takeBenchmarkCancel } from '../utils/benchmark_cancel_signal.js'
  
 +const execFileAsync = promisify(execFile)
 +const STARTOS_BENCHMARK_DIR = path.join(STARTOS_STORAGE_ROOT, '.nomad-benchmark')
@@ -66,7 +71,7 @@ index a2d4e23..76fc1c5 100644
  // HMAC secret for signing submissions to the benchmark repository
  // This provides basic protection against casual API abuse.
  // Note: Since NOMAD is open source, a determined attacker could extract this.
-@@ -892,6 +899,7 @@ export class BenchmarkService {
+@@ -1037,6 +1044,7 @@ export class BenchmarkService {
     * unparseable output) and must never affect the scored benchmark numbers.
     */
    private async _probeGpuStats(): Promise<NonNullable<BenchmarkTelemetry['gpu']> | null> {
@@ -74,7 +79,7 @@ index a2d4e23..76fc1c5 100644
      try {
        const containers = await this.dockerService.docker.listContainers({ all: false })
        const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
-@@ -1357,6 +1365,8 @@ export class BenchmarkService {
+@@ -1543,6 +1551,8 @@ export class BenchmarkService {
     * Ensure sysbench Docker image is available
     */
    private async _ensureSysbenchImage(): Promise<void> {
@@ -83,7 +88,7 @@ index a2d4e23..76fc1c5 100644
      try {
        await this.dockerService.docker.getImage(SYSBENCH_IMAGE).inspect()
      } catch {
-@@ -1385,6 +1395,9 @@ export class BenchmarkService {
+@@ -1571,6 +1581,9 @@ export class BenchmarkService {
     * so a benchmark never fails over provenance metadata.
     */
    private async _resolveSysbenchDigest(): Promise<string> {
@@ -93,7 +98,7 @@ index a2d4e23..76fc1c5 100644
      try {
        const info = await this.dockerService.docker.getImage(SYSBENCH_IMAGE).inspect()
        const repoDigest = (info?.RepoDigests ?? []).find((d: string) => d.includes('@sha256:'))
-@@ -1550,9 +1563,11 @@ export class BenchmarkService {
+@@ -1736,9 +1749,11 @@ export class BenchmarkService {
    }
  
    /**
@@ -106,7 +111,7 @@ index a2d4e23..76fc1c5 100644
      let container: Dockerode.Container | null = null
      try {
        // Create container with TTY to avoid multiplexed output
-@@ -1606,6 +1621,30 @@ export class BenchmarkService {
+@@ -1796,6 +1811,32 @@ export class BenchmarkService {
      }
    }
  
@@ -124,9 +129,11 @@ index a2d4e23..76fc1c5 100644
 +      const { stdout } = await execFileAsync(file, args, {
 +        cwd: STARTOS_BENCHMARK_DIR,
 +        maxBuffer: 16 * 1024 * 1024,
++        signal: this.abort?.signal,
 +      })
 +      return stdout.toString().replace(/[\x00-\x08]/g, '').trim()
 +    } catch (error: any) {
++      if (this._isCancelled()) throw error
 +      logger.error(`Local sysbench command failed: ${error.message}`)
 +      throw new Error(`Sysbench command failed: ${error.message}`)
 +    } finally {
@@ -137,7 +144,7 @@ index a2d4e23..76fc1c5 100644
    /**
     * Like _runSysbenchCommand but attaches to the container's output stream and
     * invokes onLine for every complete line as it arrives, so interim
-@@ -1619,6 +1658,8 @@ export class BenchmarkService {
+@@ -1809,6 +1850,8 @@ export class BenchmarkService {
      cmd: string[],
      onLine: (line: string) => void
    ): Promise<string> {
@@ -147,10 +154,10 @@ index a2d4e23..76fc1c5 100644
      try {
        container = await this.dockerService.docker.createContainer({
 diff --git a/admin/app/services/docker_service.ts b/admin/app/services/docker_service.ts
-index 467b3e5..5317e64 100644
+index f1b6978..c52d25a 100644
 --- a/admin/app/services/docker_service.ts
 +++ b/admin/app/services/docker_service.ts
-@@ -1505,6 +1505,10 @@ export class DockerService {
+@@ -1540,6 +1540,10 @@ export class DockerService {
     * Fallback: lspci for host-based installs.
     */
    private async _detectGPUType(): Promise<{ type: 'nvidia' | 'amd' | 'none'; toolkitMissing?: boolean }> {
@@ -162,18 +169,18 @@ index 467b3e5..5317e64 100644
        // Primary: Check Docker daemon for nvidia runtime (works from inside containers)
        try {
 diff --git a/admin/app/services/system_service.ts b/admin/app/services/system_service.ts
-index 4490410..343c256 100644
+index 484849c..48deaf7 100644
 --- a/admin/app/services/system_service.ts
 +++ b/admin/app/services/system_service.ts
-@@ -38,6 +38,7 @@ import { invalidateAssistantNameCache } from '../../config/inertia.js'
- import { invalidateMinRelevanceCache } from '../utils/rag_relevance.js'
- import { invalidateResponseStyleCache } from '../utils/response_style.js'
- import { KiwixLibraryService } from '#services/kiwix_library_service'
+@@ -41,6 +41,7 @@ import { KiwixLibraryService } from '#services/kiwix_library_service'
+ import { resolveAiBackend } from '#services/ai_backend_service'
+ import { externalProbeTarget, type ExternalProbeTarget } from '../utils/external_status.js'
+ import { assertNotCloudMetadataUrl } from '#validators/common'
 +import { isStartosRuntime, STARTOS_STORAGE_ROOT } from '#services/startos_service_backend'
  
  @inject()
  export class SystemService {
-@@ -46,6 +47,14 @@ export class SystemService {
+@@ -51,6 +52,14 @@ export class SystemService {
  
    constructor(private dockerService: DockerService) {}
  
@@ -188,7 +195,7 @@ index 4490410..343c256 100644
    async checkServiceInstalled(serviceName: string): Promise<boolean> {
      const services = await this.getServices({ installedOnly: true })
      return services.some((service) => service.service_name === serviceName)
-@@ -122,6 +131,7 @@ export class SystemService {
+@@ -127,6 +136,7 @@ export class SystemService {
     * health check keys on.
     */
    private async _findRunningOllamaContainer() {
@@ -196,7 +203,7 @@ index 4490410..343c256 100644
      const containers = await this.dockerService.docker.listContainers({ all: false })
      const summary = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
      if (!summary) return null
-@@ -160,6 +170,7 @@ export class SystemService {
+@@ -165,6 +175,7 @@ export class SystemService {
      | 'BAD_RESPONSE'
      | 'UNKNOWN_ERROR'
    > {
@@ -204,16 +211,16 @@ index 4490410..343c256 100644
      try {
        const containers = await this.dockerService.docker.listContainers({ all: false })
        const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
-@@ -238,7 +249,7 @@ export class SystemService {
-     try {
-       // If a remote Ollama URL is configured, use it directly without requiring a local container
-       const remoteOllamaUrl = await KVStore.getValue('ai.remoteOllamaUrl')
--      if (!remoteOllamaUrl) {
-+      if (!remoteOllamaUrl && !isStartosRuntime()) {
+@@ -263,7 +274,7 @@ export class SystemService {
+         return null
+       }
+       // A remote server is used directly. NOMAD's own container counts only when it runs a custom image.
+-      if (backend.managed) {
++      if (backend.managed && !isStartosRuntime()) {
          const containers = await this.dockerService.docker.listContainers({ all: false })
          const ollamaContainer = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.OLLAMA}`))
          if (!ollamaContainer) {
-@@ -404,7 +415,7 @@ export class SystemService {
+@@ -477,7 +488,7 @@ export class SystemService {
  
        try {
          const diskInfoRawString = await getFile(
@@ -222,8 +229,8 @@ index 4490410..343c256 100644
            'string'
          )
  
-@@ -419,6 +430,29 @@ export class SystemService {
-         logger.error('Error reading disk info file:', error)
+@@ -492,6 +503,29 @@ export class SystemService {
+         logger.error({ err: error }, 'Error reading disk info file')
        }
  
 +      // Under StartOS there is no Docker API and no nomad_ollama container: the
@@ -252,7 +259,7 @@ index 4490410..343c256 100644
        // GPU health tracking — detect when host has a GPU runtime but Ollama can't access it.
        // Primary probe: parse Ollama's "inference compute" startup log line for both NVIDIA
        // and AMD. Secondary probe (NVIDIA only): nvidia-smi exec, retained as a fallback for
-@@ -800,10 +834,12 @@ export class SystemService {
+@@ -879,10 +913,12 @@ export class SystemService {
      // auto-update trilogy. All best-effort so a single failure never blanks the
      // whole bundle.
      const [dockerVersion, hostStorageRoot, kiwixBookCount, gpuType] = await Promise.all([
@@ -269,7 +276,7 @@ index 4490410..343c256 100644
        this.dockerService.getHostStorageRoot().catch(() => null),
        new KiwixLibraryService().getBookCount().catch(() => null),
        KVStore.getValue('gpu.type').catch(() => null),
-@@ -1146,6 +1182,7 @@ export class SystemService {
+@@ -1227,6 +1263,7 @@ export class SystemService {
     */
    async getNextSuggestedCustomPort(): Promise<number> {
      const CUSTOM_PORT_START = 8600
@@ -278,10 +285,10 @@ index 4490410..343c256 100644
  
      try {
 diff --git a/admin/inertia/pages/settings/models.tsx b/admin/inertia/pages/settings/models.tsx
-index e9681df..f77c8b8 100644
+index 3ee0593..a1bf9e4 100644
 --- a/admin/inertia/pages/settings/models.tsx
 +++ b/admin/inertia/pages/settings/models.tsx
-@@ -290,6 +290,15 @@ export default function ModelsPage(props: {
+@@ -295,6 +295,15 @@ export default function ModelsPage(props: {
                className="!mt-6"
              />
            )}

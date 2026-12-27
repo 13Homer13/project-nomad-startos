@@ -1,5 +1,5 @@
 diff --git a/admin/database/seeders/service_seeder.ts b/admin/database/seeders/service_seeder.ts
-index 3a57e60..01ac8c5 100644
+index a33f550..6d8060b 100644
 --- a/admin/database/seeders/service_seeder.ts
 +++ b/admin/database/seeders/service_seeder.ts
 @@ -8,6 +8,7 @@ import {
@@ -28,7 +28,7 @@ index 3a57e60..01ac8c5 100644
  export default class ServiceSeeder extends BaseSeeder {
    // Use environment variable with fallback to production default
    private static NOMAD_STORAGE_ABS_PATH = env.get(
-@@ -590,6 +602,11 @@ export default class ServiceSeeder extends BaseSeeder {
+@@ -592,6 +604,11 @@ export default class ServiceSeeder extends BaseSeeder {
    ]
  
    async run() {
@@ -40,7 +40,7 @@ index 3a57e60..01ac8c5 100644
      const existingServices = await Service.query().select([
        'service_name',
        'is_custom',
-@@ -651,4 +668,49 @@ export default class ServiceSeeder extends BaseSeeder {
+@@ -653,4 +670,49 @@ export default class ServiceSeeder extends BaseSeeder {
        }
      }
    }
@@ -91,7 +91,7 @@ index 3a57e60..01ac8c5 100644
 +  }
  }
 diff --git a/admin/providers/gpu_passthrough_remediation_provider.ts b/admin/providers/gpu_passthrough_remediation_provider.ts
-index 2263f12..29511d9 100644
+index 04cd342..7a22833 100644
 --- a/admin/providers/gpu_passthrough_remediation_provider.ts
 +++ b/admin/providers/gpu_passthrough_remediation_provider.ts
 @@ -1,5 +1,6 @@
@@ -110,7 +110,7 @@ index 2263f12..29511d9 100644
      setImmediate(async () => {
        try {
 diff --git a/admin/providers/kiwix_migration_provider.ts b/admin/providers/kiwix_migration_provider.ts
-index e9bccf7..85e2b64 100644
+index 4c7654c..bd54896 100644
 --- a/admin/providers/kiwix_migration_provider.ts
 +++ b/admin/providers/kiwix_migration_provider.ts
 @@ -1,5 +1,6 @@

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   contentRoot,
@@ -23,6 +24,7 @@ import {
   kiwix,
   kiwixInterfaceId,
   kiwixLibraryFile,
+  kiwixTheme,
   kolibri,
   kolibriHomeMount,
   kolibriZipPort,
@@ -448,6 +450,19 @@ export const main = sdk.setupMain(async ({ effects }) => {
     mountContentDir(sdk.Mounts.of(), 'zim', '/data'),
     'kiwix-sub',
   )
+  const themeFile = async (name: string) =>
+    readFile(await nomadSub.subpath(join(kiwixTheme.source, name)), 'utf-8')
+  await kiwixSub.writeFile(
+    join(kiwixTheme.dir, kiwixTheme.script),
+    await themeFile(kiwixTheme.script),
+  )
+  await kiwixSub.writeFile(
+    join(kiwixTheme.dir, kiwixTheme.list),
+    (await themeFile(kiwixTheme.list)).replaceAll(
+      kiwixTheme.upstreamDir,
+      kiwixTheme.dir,
+    ),
+  )
 
   return daemons
     .addOneshot('kiwix-library', {
@@ -535,6 +550,10 @@ fi`,
         // The image's start.sh already adds --port=$PORT, so the port comes from PORT below.
         env: {
           PORT: String(kiwix.port),
+          KIWIX_SERVE_CUSTOMIZED_RESOURCES: join(
+            kiwixTheme.dir,
+            kiwixTheme.list,
+          ),
         },
       },
       ready: {

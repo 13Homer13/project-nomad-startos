@@ -1,5 +1,5 @@
 # Project NOMAD Command Center image, built from the pinned upstream submodule
-# (v1.35.3) with patches/*.patch applied on top. Stages mirror upstream-project/Dockerfile.
+# (v1.36.1) with patches/*.patch applied on top. Stages mirror upstream-project/Dockerfile.
 
 # 22.23.5 is the 11 Nov 2026 security release for the 22 line
 # Digest is the multi-arch index for node:22.23.5-slim, so a cached
@@ -126,6 +126,9 @@ COPY --from=patched /src/README.md /app/README.md
 # Empty Calibre library, seeded into storage/books on Calibre-Web install
 # (see DockerService._runPreinstallActions__CalibreWeb)
 COPY --from=patched /src/install/calibre-empty-library/metadata.db /app/assets/calibre/metadata.db
+
+# Information Library dark mode, written into the Kiwix subcontainer by startos/main.ts
+COPY --from=patched /src/install/kiwix-theme /app/assets/kiwix-theme
 
 # Copy entrypoint script and ensure it's executable
 COPY --from=patched /src/install/entrypoint.sh /usr/local/bin/entrypoint.sh

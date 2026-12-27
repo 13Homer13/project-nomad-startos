@@ -1,11 +1,11 @@
 diff --git a/admin/app/services/docker_service.ts b/admin/app/services/docker_service.ts
-index 3c91965..467b3e5 100644
+index fc72852..f1b6978 100644
 --- a/admin/app/services/docker_service.ts
 +++ b/admin/app/services/docker_service.ts
-@@ -28,6 +28,14 @@ import { BROADCAST_CHANNELS } from '../../constants/broadcast.js'
- import { KIWIX_LIBRARY_CMD } from '../../constants/kiwix.js'
- import { DEFAULT_OLLAMA_CONTEXT_LENGTH } from '../../constants/ollama.js'
- import { withLogRotation } from '../utils/log_rotation.js'
+@@ -32,6 +32,14 @@ import { withLogRotation } from '../utils/log_rotation.js'
+ import { withKiwixThemeEnv } from '../utils/kiwix_theme.js'
+ import { resolveAiBackend } from './ai_backend_service.js'
+ import { remoteHost } from '../utils/remote_models.js'
 +import {
 +  isStartosRuntime,
 +  managedByStartosDocker,
@@ -17,7 +17,7 @@ index 3c91965..467b3e5 100644
  
  // Written by install_nomad.sh with the host AMD GPU's gfx target.
  const AMD_GFX_MARKER_PATH = '/app/storage/.nomad-amd-gfx'
-@@ -59,6 +67,10 @@ export class DockerService {
+@@ -63,6 +71,10 @@ export class DockerService {
    private _daemonLogDriver: Promise<string | undefined> | null = null
  
    constructor() {
@@ -28,7 +28,7 @@ index 3c91965..467b3e5 100644
      // Support both Linux (production) and Windows (development with Docker Desktop)
      const isWindows = process.platform === 'win32'
      if (isWindows) {
-@@ -95,6 +107,7 @@ export class DockerService {
+@@ -99,6 +111,7 @@ export class DockerService {
      serviceName: string,
      action: 'start' | 'stop' | 'restart'
    ): Promise<{ success: boolean; message: string }> {
@@ -36,7 +36,7 @@ index 3c91965..467b3e5 100644
      try {
        const service = await Service.query().where('service_name', serviceName).first()
        if (!service || !service.installed) {
-@@ -206,6 +219,8 @@ export class DockerService {
+@@ -210,6 +223,8 @@ export class DockerService {
    }
  
    private async _fetchServicesStatus(): Promise<{ service_name: string; status: string }[]> {
@@ -45,22 +45,16 @@ index 3c91965..467b3e5 100644
      try {
        const containers = await this.docker.listContainers({ all: true })
        const containerMap = new Map<string, Docker.ContainerInfo>()
-@@ -237,6 +252,14 @@ export class DockerService {
+@@ -265,6 +280,8 @@ export class DockerService {
        return null
      }
  
-+    if (isStartosRuntime()) {
-+      if (serviceName === SERVICE_NAMES.OLLAMA) {
-+        const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
-+        if (remoteUrl) return remoteUrl
-+      }
-+      return startosServiceURL(serviceName)
-+    }
++    if (isStartosRuntime()) return startosServiceURL(serviceName)
 +
-     if (serviceName === SERVICE_NAMES.OLLAMA) {
-       const remoteUrl = await KVStore.getValue('ai.remoteOllamaUrl')
-       if (remoteUrl) return remoteUrl
-@@ -287,6 +310,7 @@ export class DockerService {
+     const service = await Service.query()
+       .where('service_name', serviceName)
+       .andWhere('installed', true)
+@@ -310,6 +327,7 @@ export class DockerService {
    async createContainerPreflight(
      serviceName: string
    ): Promise<{ success: boolean; message: string }> {
@@ -68,7 +62,7 @@ index 3c91965..467b3e5 100644
      const service = await Service.query().where('service_name', serviceName).first()
      if (!service) {
        return {
-@@ -360,6 +384,7 @@ export class DockerService {
+@@ -383,6 +401,7 @@ export class DockerService {
     * Anonymous volumes (random hash names) are also not matched.
     */
    async forceReinstall(serviceName: string): Promise<{ success: boolean; message: string }> {
@@ -76,7 +70,7 @@ index 3c91965..467b3e5 100644
      try {
        const service = await Service.query().where('service_name', serviceName).first()
        if (!service) {
-@@ -540,6 +565,7 @@ export class DockerService {
+@@ -568,6 +587,7 @@ export class DockerService {
     * (the #1050 class of "moved my data, admin doesn't see it" reports).
     */
    async getHostStorageRoot(): Promise<string> {
@@ -84,7 +78,7 @@ index 3c91965..467b3e5 100644
      return this._resolveHostStorageRoot()
    }
  
-@@ -1365,6 +1391,7 @@ export class DockerService {
+@@ -1406,6 +1426,7 @@ export class DockerService {
     * that need to be migrated to library mode.
     */
    async isKiwixOnLegacyConfig(): Promise<boolean> {
@@ -92,7 +86,7 @@ index 3c91965..467b3e5 100644
      try {
        const containers = await this.docker.listContainers({ all: true })
        const info = containers.find((c) => c.Names.includes(`/${SERVICE_NAMES.KIWIX}`))
-@@ -1389,6 +1416,7 @@ export class DockerService {
+@@ -1430,6 +1451,7 @@ export class DockerService {
     * trusting the DB to have been pre-updated by a separate migration.
     */
    async migrateKiwixToLibraryMode(): Promise<void> {
@@ -100,7 +94,7 @@ index 3c91965..467b3e5 100644
      if (this.activeInstallations.has(SERVICE_NAMES.KIWIX)) {
        logger.warn('[DockerService] Kiwix migration already in progress, skipping duplicate call.')
        return
-@@ -1744,6 +1772,7 @@ export class DockerService {
+@@ -1785,6 +1807,7 @@ export class DockerService {
      serviceName: string,
      targetVersion: string
    ): Promise<{ success: boolean; message: string }> {
@@ -108,7 +102,7 @@ index 3c91965..467b3e5 100644
      try {
        const service = await Service.query().where('service_name', serviceName).first()
        if (!service) {
-@@ -2122,6 +2151,7 @@ export class DockerService {
+@@ -2173,6 +2196,7 @@ export class DockerService {
    async checkPortConflicts(
      ports: number[]
    ): Promise<{ conflicts: { port: number; usedBy: string }[] }> {
@@ -116,7 +110,7 @@ index 3c91965..467b3e5 100644
      if (!ports.length) return { conflicts: [] }
  
      try {
-@@ -2154,6 +2184,7 @@ export class DockerService {
+@@ -2205,6 +2229,7 @@ export class DockerService {
      serviceName: string,
      removeImage = false
    ): Promise<{ success: boolean; message: string }> {
@@ -124,7 +118,7 @@ index 3c91965..467b3e5 100644
      try {
        const containers = await this.docker.listContainers({ all: true })
        const container = containers.find((c) => c.Names.includes(`/${serviceName}`))
-@@ -2192,6 +2223,7 @@ export class DockerService {
+@@ -2243,6 +2268,7 @@ export class DockerService {
      serviceName: string,
      removeImage = false
    ): Promise<{ success: boolean; message: string }> {
@@ -132,7 +126,7 @@ index 3c91965..467b3e5 100644
      const service = await Service.query().where('service_name', serviceName).first()
      if (!service || !service.installed) {
        return { success: false, message: `Service ${serviceName} not found or not installed` }
-@@ -2241,6 +2273,9 @@ export class DockerService {
+@@ -2292,6 +2318,9 @@ export class DockerService {
      serviceName: string,
      tail = 200
    ): Promise<{ success: boolean; logs?: string; message?: string }> {
@@ -142,7 +136,7 @@ index 3c91965..467b3e5 100644
      try {
        const info = await this._findContainerByName(serviceName)
        if (!info) return { success: false, message: `No container found for ${serviceName}` }
-@@ -2275,6 +2310,9 @@ export class DockerService {
+@@ -2326,6 +2355,9 @@ export class DockerService {
      stats?: { cpuPercent: number; memUsageBytes: number; memLimitBytes: number; memPercent: number }
      message?: string
    }> {
@@ -152,7 +146,7 @@ index 3c91965..467b3e5 100644
      try {
        const info = await this._findContainerByName(serviceName)
        if (!info) return { success: false, message: `No container found for ${serviceName}` }
-@@ -2358,6 +2396,7 @@ export class DockerService {
+@@ -2409,6 +2441,7 @@ export class DockerService {
      serviceName: string,
      opts: { forcePull?: boolean } = {}
    ): Promise<{ success: boolean; message: string }> {

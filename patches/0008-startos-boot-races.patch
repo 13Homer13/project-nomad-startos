@@ -44,7 +44,7 @@ index 20add77..8c8cb0f 100644
      })
    }
 diff --git a/install/entrypoint.sh b/install/entrypoint.sh
-index b288653..1069af3 100644
+index e75676e..5d85353 100644
 --- a/install/entrypoint.sh
 +++ b/install/entrypoint.sh
 @@ -36,7 +36,22 @@ node ace migration:run --force
@@ -69,5 +69,5 @@ index b288653..1069af3 100644
 +  node ace db:seed
 +fi
  
- # Start background workers for all queues
- echo "Starting background workers for all queues..."
+ # Start the queue worker and the web app side by side, and supervise both (#1784).
+ #
